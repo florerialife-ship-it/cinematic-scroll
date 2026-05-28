@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useCinematic } from "@/lib/CinematicContext";
 import type { ActiveSection, FontFamily, TextPosition, TitleSize, TitleWeight } from "@/lib/CinematicContext";
+import type { ZoomScene } from "@/types/scenes";
 
 const tabs = ["Global", "Video 1", "Video 2"] as const;
 type Tab = (typeof tabs)[number];
@@ -12,10 +13,27 @@ const sectionToTab: Record<ActiveSection, Tab> = {
   cine: "Video 2",
 };
 
+function newScene(atFrame = 0): ZoomScene {
+  return {
+    atFrame,
+    zoom: { cx: 0.5, cy: 0.5, scale: 2.5 },
+    hold: 30,
+    card: { kicker: "Punto", title: "Título", body: "Texto...", cx: 0.5, cy: 0.5, frameWidth: 0.16 },
+  };
+}
+
 export function EditorSidebar() {
   const [open, setOpen] = useState(true);
   const [tab, setTab] = useState<Tab>("Global");
-  const { config, activeSection, setActiveSection, updateGlobal, updateHero, updateCine, updateHeroDialogue, updateCineBeat, resetAll } = useCinematic();
+  const {
+    config, activeSection, setActiveSection,
+    updateGlobal, updateHero, updateCine,
+    updateHeroDialogue, updateCineBeat,
+    addHeroDialogue, removeHeroDialogue,
+    addCineBeat, removeCineBeat,
+    updateHeroScenes, updateCineScenes,
+    resetAll,
+  } = useCinematic();
 
   // Sync sidebar width CSS variable so the scroll wrapper adjusts
   useEffect(() => {
@@ -91,6 +109,87 @@ export function EditorSidebar() {
         className="h-1 cursor-pointer accent-accent"
       />
     </label>
+  );
+
+  // Helpers for per-scene updates
+  const updateHeroScene = (index: number, patch: Partial<ZoomScene>) => {
+    const scenes = [...h.scenes];
+    scenes[index] = { ...scenes[index], ...patch };
+    updateHeroScenes(scenes);
+  };
+  const updateCineScene = (index: number, patch: Partial<ZoomScene>) => {
+    const scenes = [...c.scenes];
+    scenes[index] = { ...scenes[index], ...patch };
+    updateCineScenes(scenes);
+  };
+
+  const removeHeroScene = (index: number) => {
+    updateHeroScenes(h.scenes.filter((_, i) => i !== index));
+  };
+  const removeCineScene = (index: number) => {
+    updateCineScenes(c.scenes.filter((_, i) => i !== index));
+  };
+
+  // Render a zoom scenes editor for a given section
+  const zoomScenesEditor = (
+    sectionScenes: ZoomScene[],
+    updateScene: (i: number, p: Partial<ZoomScene>) => void,
+    removeScene: (i: number) => void,
+    addScene: () => void,
+    exportScenes: () => void,
+  ) => (
+    <>
+      <div className="flex items-center justify-between">
+        <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Zoom Scenes ({sectionScenes.length})</p>
+        <div className="flex gap-1">
+          <button onClick={addScene} className="rounded px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-accent border border-accent/30 hover:bg-accent/10 transition-colors">
+            + Añadir
+          </button>
+          {sectionScenes.length > 0 && (
+            <button onClick={exportScenes} className="rounded px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-zinc-400 border border-white/10 hover:bg-white/5 transition-colors">
+              Copiar JSON
+            </button>
+          )}
+        </div>
+      </div>
+      {sectionScenes.length === 0 && (
+        <p className="text-[10px] text-zinc-600 italic">
+          Sin escenas de zoom. Usa "Añadir" o pulsa <kbd className="bg-zinc-800 text-zinc-400 px-1 rounded text-[9px]">E</kbd> para entrar al editor interactivo (rueda=zoom, arrastrar=pan, Enter=capturar).
+        </p>
+      )}
+      {sectionScenes.map((sc, i) => (
+        <details key={i} className="rounded-lg border border-white/10 bg-white/[0.02]" open={sectionScenes.length <= 1}>
+          <summary className="cursor-pointer px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400 hover:text-foreground">
+            Escena {i + 1} — frame {sc.atFrame} {sc.card?.title ? `· ${sc.card.title}` : "(sin tarjeta)"}
+          </summary>
+          <div className="space-y-2.5 px-4 pb-4">
+            {rangeSlider("Frame", sc.atFrame, 0, 240, 1, (v) => updateScene(i, { atFrame: v }))}
+            <div className="grid grid-cols-3 gap-2">
+              {rangeSlider("CX", Math.round(sc.zoom.cx * 1000), 0, 1000, 1, (v) => updateScene(i, { zoom: { ...sc.zoom, cx: v / 1000 } }))}
+              {rangeSlider("CY", Math.round(sc.zoom.cy * 1000), 0, 1000, 1, (v) => updateScene(i, { zoom: { ...sc.zoom, cy: v / 1000 } }))}
+              {rangeSlider("Scale", Math.round(sc.zoom.scale * 10) / 10, 1, 5, 0.1, (v) => updateScene(i, { zoom: { ...sc.zoom, scale: v } }))}
+            </div>
+            {rangeSlider("Hold", sc.hold, 10, 80, 1, (v) => updateScene(i, { hold: v }))}
+
+            <hr className="border-white/5" />
+            <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-600">Tarjeta de zoom (anclada al frame)</p>
+            {input("Kicker", sc.card?.kicker ?? "", (v) => updateScene(i, { card: { ...sc.card!, kicker: v } }))}
+            {input("Título", sc.card?.title ?? "", (v) => updateScene(i, { card: { ...sc.card!, title: v } }))}
+            {input("Body", sc.card?.body ?? "", (v) => updateScene(i, { card: { ...sc.card!, body: v } }))}
+            <div className="grid grid-cols-3 gap-2">
+              {rangeSlider("CX", Math.round((sc.card?.cx ?? 0.5) * 1000), 0, 1000, 1, (v) => updateScene(i, { card: { ...sc.card!, cx: v / 1000 } }))}
+              {rangeSlider("CY", Math.round((sc.card?.cy ?? 0.5) * 1000), 0, 1000, 1, (v) => updateScene(i, { card: { ...sc.card!, cy: v / 1000 } }))}
+              {rangeSlider("Ancho", Math.round((sc.card?.frameWidth ?? 0.16) * 1000), 10, 500, 1, (v) => updateScene(i, { card: { ...sc.card!, frameWidth: v / 1000 } }))}
+            </div>
+            <p className="text-[9px] text-zinc-500">CX/CY = centro en el frame (0..1). Ancho = fracción del frame.</p>
+
+            <button onClick={() => removeScene(i)} className="mt-2 w-full rounded border border-red-500/30 px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-red-400 hover:bg-red-500/10 transition-colors">
+              Eliminar escena
+            </button>
+          </div>
+        </details>
+      ))}
+    </>
   );
 
   return (
@@ -169,6 +268,22 @@ export function EditorSidebar() {
 
               <hr className="border-white/5" />
 
+              <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Zoom</p>
+              <div className="space-y-3">
+                {rangeSlider("Easing", Math.round(g.easing * 100) / 100, 0.05, 0.6, 0.01, (v) => updateGlobal({ easing: v }))}
+                <label className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={g.cardsAlwaysVisible}
+                    onChange={(e) => updateGlobal({ cardsAlwaysVisible: e.target.checked })}
+                    className="accent-accent"
+                  />
+                  <span className="text-xs text-zinc-400">Tarjetas siempre visibles (Modo Prezi)</span>
+                </label>
+              </div>
+
+              <hr className="border-white/5" />
+
               <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Interfaz</p>
               <label className="flex items-center gap-3">
                 <input
@@ -204,11 +319,19 @@ export function EditorSidebar() {
 
               <hr className="border-white/5" />
 
-              <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Tarjetas de frases</p>
+              <div className="flex items-center justify-between">
+                <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Tarjetas de frases ({h.dialogues.length})</p>
+                <button onClick={addHeroDialogue} className="rounded px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-accent border border-accent/30 hover:bg-accent/10 transition-colors">
+                  + Añadir
+                </button>
+              </div>
               {h.dialogues.map((d, i) => (
-                <details key={d.id} className="rounded-lg border border-white/10 bg-white/[0.02]">
-                  <summary className="cursor-pointer px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400 hover:text-foreground">
-                    Tarjeta {i + 1} — {d.quote.slice(0, 25)}…
+                <details key={d.id} className="rounded-lg border border-white/10 bg-white/[0.02]" open={h.dialogues.length <= 1}>
+                  <summary className="cursor-pointer px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400 hover:text-foreground flex items-center justify-between">
+                    <span>Tarjeta {i + 1} — {d.quote.slice(0, 25)}…</span>
+                    <button onClick={(e) => { e.preventDefault(); removeHeroDialogue(i); }} className="ml-2 rounded border border-red-500/30 px-1.5 py-0.5 font-mono text-[9px] text-red-400 hover:bg-red-500/10 transition-colors" title="Eliminar tarjeta">
+                      ✕
+                    </button>
                   </summary>
                   <div className="space-y-2.5 px-4 pb-4">
                     {input("Frase", d.quote, (v) => updateHeroDialogue(i, { quote: v }))}
@@ -219,6 +342,16 @@ export function EditorSidebar() {
                   </div>
                 </details>
               ))}
+
+              <hr className="border-white/5" />
+
+              {zoomScenesEditor(
+                h.scenes,
+                updateHeroScene,
+                removeHeroScene,
+                () => updateHeroScenes([...h.scenes, newScene(60)]),
+                () => navigator.clipboard.writeText(JSON.stringify(h.scenes, null, 2)),
+              )}
             </>
           )}
 
@@ -246,11 +379,19 @@ export function EditorSidebar() {
 
               <hr className="border-white/5" />
 
-              <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Tarjetas de frases</p>
+              <div className="flex items-center justify-between">
+                <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Tarjetas de frases ({c.beats.length})</p>
+                <button onClick={addCineBeat} className="rounded px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-accent border border-accent/30 hover:bg-accent/10 transition-colors">
+                  + Añadir
+                </button>
+              </div>
               {c.beats.map((b, i) => (
-                <details key={b.id} className="rounded-lg border border-white/10 bg-white/[0.02]">
-                  <summary className="cursor-pointer px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400 hover:text-foreground">
-                    Tarjeta {i + 1} — {b.quote.slice(0, 25)}…
+                <details key={b.id} className="rounded-lg border border-white/10 bg-white/[0.02]" open={c.beats.length <= 1}>
+                  <summary className="cursor-pointer px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400 hover:text-foreground flex items-center justify-between">
+                    <span>Tarjeta {i + 1} — {b.quote.slice(0, 25)}…</span>
+                    <button onClick={(e) => { e.preventDefault(); removeCineBeat(i); }} className="ml-2 rounded border border-red-500/30 px-1.5 py-0.5 font-mono text-[9px] text-red-400 hover:bg-red-500/10 transition-colors" title="Eliminar tarjeta">
+                      ✕
+                    </button>
                   </summary>
                   <div className="space-y-2.5 px-4 pb-4">
                     {input("Etiqueta", b.label ?? "", (v) => updateCineBeat(i, { label: v }))}
@@ -262,6 +403,16 @@ export function EditorSidebar() {
                   </div>
                 </details>
               ))}
+
+              <hr className="border-white/5" />
+
+              {zoomScenesEditor(
+                c.scenes,
+                updateCineScene,
+                removeCineScene,
+                () => updateCineScenes([...c.scenes, newScene(100)]),
+                () => navigator.clipboard.writeText(JSON.stringify(c.scenes, null, 2)),
+              )}
             </>
           )}
         </div>

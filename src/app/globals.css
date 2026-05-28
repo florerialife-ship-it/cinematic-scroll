@@ -41,3 +41,63 @@ body {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
+
+/* ── Zoom cards (Prezi style: anchored to frame, scale with camera) ── */
+.zoom-card {
+  position: absolute;
+  background: rgba(15, 15, 17, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-left-style: solid;
+  border-left-color: var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  /* width, padding, font-size, border-left-width set by JS */
+}
+
+.zoom-card-kicker {
+  font-size: 0.55em;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 0.5em;
+}
+
+.zoom-card-title {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 1.1em;
+  line-height: 1.05;
+  margin-bottom: 0.5em;
+  color: var(--foreground);
+}
+
+.zoom-card-body {
+  font-size: 0.62em;
+  line-height: 1.5;
+  color: #a1a1aa;
+}
+
+/* ── Editor HUD (fixed bottom-left overlay during edit mode) ── */
+.editor-hud {
+  position: fixed;
+  bottom: 1rem;
+  left: 1rem;
+  z-index: 60;
+  background: rgba(10, 10, 11, 0.92);
+  color: #ededed;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  padding: 0.6rem 0.9rem;
+  border-left: 3px solid var(--accent);
+  max-width: 90vw;
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+}

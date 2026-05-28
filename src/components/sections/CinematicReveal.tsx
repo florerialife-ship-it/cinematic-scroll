@@ -1,208 +1,67 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { EyebrowBadge } from "@/components/ui/EyebrowBadge";
 import { HudFrame } from "@/components/ui/HudFrame";
-import { useCinematic, titleSizeMap, textPositionClasses } from "@/lib/CinematicContext";
+import { useCinematic, titleSizeMap } from "@/lib/CinematicContext";
+import { useCinematicSection } from "@/lib/useCinematicSection";
 import { CINE_FRAME_COUNT, cineFramePath } from "@/lib/cinematic";
 
 export function CinematicReveal() {
-  const { config, setActiveSection } = useCinematic();
+  const { config, setActiveSection, setEditorState, updateCineScenes } = useCinematic();
   const g = config.global;
   const c = config.cine;
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cardLayerRef = useRef<HTMLDivElement | null>(null);
   const h2FirstRef = useRef<HTMLHeadingElement | null>(null);
   const h2SecondRef = useRef<HTMLHeadingElement | null>(null);
   const outroRef = useRef<HTMLDivElement | null>(null);
   const progressFillRef = useRef<HTMLDivElement | null>(null);
   const seqReadoutRef = useRef<HTMLSpanElement | null>(null);
 
-  const framesRef = useRef<HTMLImageElement[]>([]);
-  const tickingRef = useRef(false);
-  const loadedRef = useRef(false);
-  const lastFrameRef = useRef(-1);
-  const prevVisibleIdsRef = useRef("");
-  const drawParamsRef = useRef({ drawW: 0, drawH: 0, drawX: 0, drawY: 0, isPortrait: false });
-
-  const [loadProgress, setLoadProgress] = useState(0);
-  const [loaded, setLoaded] = useState(false);
-  const [visibleBeats, setVisibleBeats] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    let cancelled = false;
-    let loadedCount = 0;
-    const imgs: HTMLImageElement[] = [];
-
-    for (let i = 1; i <= CINE_FRAME_COUNT; i++) {
-      const img = new Image();
-      img.src = cineFramePath(i);
-      img.onload = () => {
-        if (cancelled) return;
-        loadedCount++;
-        setLoadProgress(loadedCount / CINE_FRAME_COUNT);
-        if (loadedCount === CINE_FRAME_COUNT) {
-          loadedRef.current = true;
-          setLoaded(true);
-        }
-      };
-      img.onerror = () => {
-        if (cancelled) return;
-        loadedCount++;
-        setLoadProgress(loadedCount / CINE_FRAME_COUNT);
-        if (loadedCount === CINE_FRAME_COUNT) {
-          loadedRef.current = true;
-          setLoaded(true);
-        }
-      };
-      imgs.push(img);
+  const onFrame = useCallback(({ progress, frameIndex }: { progress: number; frameIndex: number }) => {
+    if (h2FirstRef.current) {
+      h2FirstRef.current.style.opacity = String(Math.min(1, Math.max(0, (0.52 - progress) / 0.1)));
     }
-    framesRef.current = imgs;
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const computeDrawParams = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const cw = canvas.width / (window.devicePixelRatio || 1);
-    const ch = canvas.height / (window.devicePixelRatio || 1);
-    if (cw === 0 || ch === 0) return;
-    const isPortrait = ch > cw * 1.2;
-    const mobile = window.innerWidth <= 768;
-    const scale = isPortrait ? (ch / (mobile ? 1.2 : 1)) : (cw / (mobile ? 0.6 : 0.75));
-    const refImg = framesRef.current[0];
-    if (!refImg || !refImg.naturalWidth) return;
-    const imgRatio = refImg.naturalWidth / refImg.naturalHeight;
-    let drawW: number, drawH: number;
-    if (isPortrait) {
-      drawH = scale;
-      drawW = scale * imgRatio;
-    } else {
-      drawW = scale;
-      drawH = scale / imgRatio;
+    if (h2SecondRef.current) {
+      h2SecondRef.current.style.opacity = String(Math.min(1, Math.max(0, (progress - 0.48) / 0.1)));
     }
-    if (mobile) { drawW *= 1.3; drawH *= 1.3; }
-    drawParamsRef.current = {
-      drawW,
-      drawH,
-      drawX: (cw - drawW) / 2,
-      drawY: (ch - drawH) / 2,
-      isPortrait,
-    };
-  }, []);
-
-  const drawFrame = useCallback((index: number) => {
-    const canvas = canvasRef.current;
-    const img = framesRef.current[index];
-    if (!canvas || !img || !img.complete || !img.naturalWidth) return;
-    const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) return;
-    const p = drawParamsRef.current;
-    if (p.drawW === 0) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, p.drawX, p.drawY, p.drawW, p.drawH);
-  }, []);
-
-  const resizeCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const parent = canvas.parentElement;
-    if (!parent) return;
-    const w = parent.clientWidth;
-    const h = parent.clientHeight;
-    if (w === 0 || h === 0) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    canvas.style.width = w + "px";
-    canvas.style.height = h + "px";
-    computeDrawParams();
-    drawFrame(lastFrameRef.current >= 0 ? lastFrameRef.current : 0);
-  }, [drawFrame, computeDrawParams]);
-
-  useEffect(() => {
-    resizeCanvas();
-    window.addEventListener("resize", resizeCanvas);
-    const parent = canvasRef.current?.parentElement;
-    let ro: ResizeObserver | null = null;
-    if (parent) {
-      ro = new ResizeObserver(() => resizeCanvas());
-      ro.observe(parent);
+    if (outroRef.current) {
+      const op = Math.min(1, Math.max(0, (progress - 0.86) / 0.06));
+      outroRef.current.style.opacity = String(op);
+      outroRef.current.style.transform = `translateY(${(1 - op) * 14}px)`;
     }
-    return () => {
-      window.removeEventListener("resize", resizeCanvas);
-      ro?.disconnect();
-    };
-  }, [resizeCanvas]);
+    setEditorState({ activeCamera: camRef.current, activeFrameIndex: frameIndex });
+  }, [setEditorState]);
 
-  useEffect(() => {
-    if (!loaded) return;
-    computeDrawParams();
-    drawFrame(0);
-    lastFrameRef.current = 0;
-  }, [loaded, drawFrame, computeDrawParams]);
+  const onEditorCapture = useCallback((point: {
+    atFrame: number;
+    zoom: { cx: number; cy: number; scale: number };
+    hold: number;
+    card: { kicker: string; title: string; body: string; cx: number; cy: number; frameWidth: number } | null;
+  }) => {
+    updateCineScenes([...c.scenes, point]);
+  }, [c.scenes, updateCineScenes]);
 
-  useEffect(() => {
-    const handleScroll = () => {
-      if (tickingRef.current) return;
-      tickingRef.current = true;
+  const { loaded, loadProgress, visibleIds, camRef, editorHud } = useCinematicSection({
+    frameCount: CINE_FRAME_COUNT,
+    getFramePath: cineFramePath,
+    sectionRef,
+    canvasRef,
+    scenes: c.scenes,
+    easing: g.easing,
+    cardsAlwaysVisible: g.cardsAlwaysVisible,
+    cardLayerRef,
+    progressFillRef,
+    seqReadoutRef,
+    onFrame,
+    visibilityItems: c.beats,
+    onEditorCapture,
+  });
 
-      requestAnimationFrame(() => {
-        tickingRef.current = false;
-        const section = sectionRef.current;
-        if (!section || !loadedRef.current) return;
-
-        const rect = section.getBoundingClientRect();
-        const scrollable = section.offsetWidth - (section.parentElement?.parentElement as HTMLElement)?.clientWidth || window.innerWidth;
-        const progress = scrollable <= 0 ? 0 : Math.min(1, Math.max(0, -rect.left / scrollable));
-
-        const frameIndex = Math.min(CINE_FRAME_COUNT - 1, Math.floor(progress * CINE_FRAME_COUNT));
-        if (frameIndex !== lastFrameRef.current) {
-          lastFrameRef.current = frameIndex;
-          drawFrame(frameIndex);
-        }
-
-        if (h2FirstRef.current) {
-          h2FirstRef.current.style.opacity = String(Math.min(1, Math.max(0, (0.52 - progress) / 0.1)));
-        }
-        if (h2SecondRef.current) {
-          h2SecondRef.current.style.opacity = String(Math.min(1, Math.max(0, (progress - 0.48) / 0.1)));
-        }
-        if (outroRef.current) {
-          const op = Math.min(1, Math.max(0, (progress - 0.86) / 0.06));
-          outroRef.current.style.opacity = String(op);
-          outroRef.current.style.transform = `translateY(${(1 - op) * 14}px)`;
-        }
-        if (progressFillRef.current) {
-          progressFillRef.current.style.transform = `scaleX(${progress})`;
-        }
-        if (seqReadoutRef.current) {
-          seqReadoutRef.current.textContent = `SEQ ${String(Math.min(CINE_FRAME_COUNT, frameIndex + 1)).padStart(3, "0")} / ${CINE_FRAME_COUNT}`;
-        }
-
-        const newVisible = new Set<string>();
-        for (const b of c.beats) {
-          if (progress >= b.show && progress <= b.hide) newVisible.add(b.id);
-        }
-        const newIds = [...newVisible].sort().join(",");
-        if (newIds !== prevVisibleIdsRef.current) {
-          prevVisibleIdsRef.current = newIds;
-          setVisibleBeats(newVisible);
-        }
-      });
-    };
-
-    // Listen to Lenis scroll via custom event on window
-    window.addEventListener("lenis-scroll", handleScroll);
-    handleScroll();
-    return () => window.removeEventListener("lenis-scroll", handleScroll);
-  }, [drawFrame, c.beats]);
-
-  // Report when this section is in view by checking bounds on each scroll
+  // Report when this section is in view
   useEffect(() => {
     const cineSection = sectionRef.current;
     if (!cineSection) return;
@@ -235,7 +94,19 @@ export function CinematicReveal() {
         className="sticky left-0 h-full overflow-hidden"
         style={{ width: "calc(100dvw - var(--sidebar-width, 0px))", willChange: "transform", transform: "translateZ(0)", background: g.backgroundColor }}
       >
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" style={{ willChange: "contents", transform: "translateZ(0)" }} />
+        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" style={{ willChange: "contents", transform: "translateZ(0)", cursor: editorHud ? "crosshair" : "default" }} />
+
+        {/* Editor HUD */}
+        {editorHud && (
+          <div className="editor-hud pointer-events-none">
+            EDITOR · frame {editorHud.frame} · zoom {editorHud.scale.toFixed(2)}x · cx {editorHud.cx.toFixed(3)} cy {editorHud.cy.toFixed(3)}
+            <br />
+            rueda: zoom · arrastrar: mover · , . : frame · Enter: capturar
+          </div>
+        )}
+
+        {/* Zoom cards layer — anchored to frame, scales with camera */}
+        <div ref={cardLayerRef} className="pointer-events-none absolute inset-0 z-15" />
 
         <div
           className="pointer-events-none absolute inset-0"
@@ -312,7 +183,7 @@ export function CinematicReveal() {
 
         {/* Beat cards - desktop */}
         {c.beats.map((b, i) => {
-          const visible = visibleBeats.has(b.id);
+          const visible = visibleIds.has(b.id);
           const position =
             i === 0 ? "top-[24%] left-6 md:left-12"
             : i === 1 ? "top-1/2 -translate-y-1/2 left-6 md:left-12"
@@ -336,7 +207,7 @@ export function CinematicReveal() {
         {/* Beat cards - mobile */}
         <div className="pointer-events-none absolute inset-x-0 top-[36%] z-20 flex flex-col gap-3 px-6 md:hidden">
           {c.beats.map((b) => {
-            const visible = visibleBeats.has(b.id);
+            const visible = visibleIds.has(b.id);
             return (
               <figure key={b.id} className={`card-surface pointer-events-auto p-5 transition-all duration-400 ease-out ${visible ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"}`}>
                 <span className="font-mono text-[9px] uppercase tracking-[0.28em]" style={{ color: g.accentColor }}>{b.label}</span>

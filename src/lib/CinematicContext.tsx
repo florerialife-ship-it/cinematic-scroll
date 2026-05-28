@@ -1,6 +1,9 @@
 "use client";
 
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
+import type { ZoomScene, CameraState } from "@/types/scenes";
+import { HERO_SCENES } from "@/lib/hero";
+import { CINE_SCENES } from "@/lib/cinematic";
 
 // ─── Tipos ──────────────────────────────────────────────
 
@@ -35,6 +38,7 @@ interface HeroConfig {
   titleWeight: TitleWeight;
   textPosition: TextPosition;
   dialogues: DialogueBeat[];
+  scenes: ZoomScene[];
 }
 
 interface CineConfig {
@@ -48,6 +52,7 @@ interface CineConfig {
   titleWeight: TitleWeight;
   textPosition: TextPosition;
   beats: DialogueBeat[];
+  scenes: ZoomScene[];
 }
 
 interface GlobalConfig {
@@ -56,6 +61,19 @@ interface GlobalConfig {
   foregroundColor: string;
   fontFamily: FontFamily;
   hudEnabled: boolean;
+  easing: number;
+  cardsAlwaysVisible: boolean;
+}
+
+export interface EditorState {
+  activeCamera: CameraState;
+  activeFrameIndex: number;
+}
+
+export interface PendingPick {
+  fx: number;
+  fy: number;
+  atFrame: number;
 }
 
 interface CinematicState {
@@ -73,6 +91,8 @@ const defaults: CinematicState = {
     foregroundColor: "#ededed",
     fontFamily: "geist",
     hudEnabled: true,
+    easing: 0.32,
+    cardsAlwaysVisible: true,
   },
   hero: {
     badge: "VIDEO 1 // PRESENTACIÓN",
@@ -87,6 +107,7 @@ const defaults: CinematicState = {
       { id: "d2", show: 0.38, hide: 0.6, quote: "Tu frase para la mitad.", speaker: "Nombre", film: "Referencia 2" },
       { id: "d3", show: 0.66, hide: 0.85, quote: "Tu frase para el final.", speaker: "Nombre", film: "Referencia 3" },
     ],
+    scenes: HERO_SCENES,
   },
   cine: {
     badge: "VIDEO 2 // SECUENCIA FINAL",
@@ -103,6 +124,7 @@ const defaults: CinematicState = {
       { id: "b2", show: 0.38, hide: 0.6, label: "02 — Desarrollo", quote: "Tu frase para la mitad.", speaker: "Nombre", film: "Referencia 2" },
       { id: "b3", show: 0.66, hide: 0.85, label: "03 — Clímax", quote: "Tu frase para el final.", speaker: "Nombre", film: "Referencia 3" },
     ],
+    scenes: CINE_SCENES,
   },
 };
 
@@ -119,6 +141,18 @@ type CinematicContextType = {
   updateCine: (patch: Partial<CineConfig>) => void;
   updateHeroDialogue: (index: number, patch: Partial<DialogueBeat>) => void;
   updateCineBeat: (index: number, patch: Partial<DialogueBeat>) => void;
+  addHeroDialogue: () => void;
+  removeHeroDialogue: (index: number) => void;
+  addCineBeat: () => void;
+  removeCineBeat: (index: number) => void;
+  updateHeroScenes: (scenes: ZoomScene[]) => void;
+  updateCineScenes: (scenes: ZoomScene[]) => void;
+  editorState: EditorState;
+  setEditorState: (s: EditorState) => void;
+  pickerActive: boolean;
+  setPickerActive: (v: boolean) => void;
+  pendingPick: PendingPick | null;
+  setPendingPick: (p: PendingPick | null) => void;
   resetAll: () => void;
 };
 
@@ -127,6 +161,12 @@ const CinematicContext = createContext<CinematicContextType | null>(null);
 export function CinematicProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<CinematicState>(defaults);
   const [activeSection, setActiveSection] = useState<ActiveSection>("hero");
+  const [editorState, setEditorState] = useState<EditorState>({
+    activeCamera: { cx: 0.5, cy: 0.5, scale: 1 },
+    activeFrameIndex: 0,
+  });
+  const [pickerActive, setPickerActive] = useState(false);
+  const [pendingPick, setPendingPick] = useState<PendingPick | null>(null);
 
   const updateGlobal = useCallback((patch: Partial<GlobalConfig>) => {
     setConfig((prev) => ({ ...prev, global: { ...prev.global, ...patch } }));
@@ -156,6 +196,57 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  let nextId = 10;
+  const addHeroDialogue = useCallback(() => {
+    setConfig((prev) => ({
+      ...prev,
+      hero: {
+        ...prev.hero,
+        dialogues: [...prev.hero.dialogues, {
+          id: `d${nextId++}`,
+          show: 0.1, hide: 0.4,
+          quote: "Nueva frase", speaker: "Nombre", film: "Referencia",
+        }],
+      },
+    }));
+  }, []);
+
+  const removeHeroDialogue = useCallback((index: number) => {
+    setConfig((prev) => ({
+      ...prev,
+      hero: { ...prev.hero, dialogues: prev.hero.dialogues.filter((_, i) => i !== index) },
+    }));
+  }, []);
+
+  const addCineBeat = useCallback(() => {
+    setConfig((prev) => ({
+      ...prev,
+      cine: {
+        ...prev.cine,
+        beats: [...prev.cine.beats, {
+          id: `b${nextId++}`,
+          show: 0.1, hide: 0.4,
+          label: "Nuevo beat", quote: "Nueva frase", speaker: "Nombre", film: "Referencia",
+        }],
+      },
+    }));
+  }, []);
+
+  const removeCineBeat = useCallback((index: number) => {
+    setConfig((prev) => ({
+      ...prev,
+      cine: { ...prev.cine, beats: prev.cine.beats.filter((_, i) => i !== index) },
+    }));
+  }, []);
+
+  const updateHeroScenes = useCallback((scenes: ZoomScene[]) => {
+    setConfig((prev) => ({ ...prev, hero: { ...prev.hero, scenes } }));
+  }, []);
+
+  const updateCineScenes = useCallback((scenes: ZoomScene[]) => {
+    setConfig((prev) => ({ ...prev, cine: { ...prev.cine, scenes } }));
+  }, []);
+
   const resetAll = useCallback(() => setConfig(defaults), []);
 
   // Sync CSS custom properties to document root
@@ -168,7 +259,7 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
 
   return (
     <CinematicContext.Provider
-      value={{ config, activeSection, setActiveSection, updateGlobal, updateHero, updateCine, updateHeroDialogue, updateCineBeat, resetAll }}
+      value={{ config, activeSection, setActiveSection, updateGlobal, updateHero, updateCine, updateHeroDialogue, updateCineBeat, addHeroDialogue, removeHeroDialogue, addCineBeat, removeCineBeat, updateHeroScenes, updateCineScenes, editorState, setEditorState, pickerActive, setPickerActive, pendingPick, setPendingPick, resetAll }}
     >
       {children}
     </CinematicContext.Provider>

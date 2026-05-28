@@ -1,3 +1,5 @@
+import type { ZoomScene } from "@/types/scenes";
+
 export const CINE_FRAME_COUNT = 181;
 
 export const cineFramePath = (n: number) =>
@@ -42,3 +44,5 @@ export const BEATS: Beat[] = [
     film: "Referencia 3",
   },
 ];
+
+export const CINE_SCENES: ZoomScene[] = [];
