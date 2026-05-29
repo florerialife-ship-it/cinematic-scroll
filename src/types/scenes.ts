@@ -61,3 +61,34 @@ export interface DrawParams {
   drawX: number;
   drawY: number;
 }
+
+// ── Project types ──
+
+export interface FrameSet {
+  path: string;
+  pattern: string;
+  count: number;
+  pad: number;
+}
+
+export interface ProjectSettings {
+  scrollHeightVh: number;
+  easing: number;
+  cardsAlwaysVisible: boolean;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: number;
+  builtin: boolean;
+  frames: FrameSet;
+  scenes: ZoomScene[];
+  settings: ProjectSettings;
+  /** Only for dynamic projects: in-memory images */
+  images?: HTMLImageElement[];
+  /** Only for dynamic projects: video dimensions */
+  videoWidth?: number;
+  videoHeight?: number;
+}
