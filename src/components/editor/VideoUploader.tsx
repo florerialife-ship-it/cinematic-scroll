@@ -2,24 +2,14 @@
 
 import { useState, useRef, useCallback } from "react";
 import { extractFrames } from "@/lib/extractor";
-import type { ZoomScene } from "@/types/scenes";
-
-export interface DynamicClip {
-  id: string;
-  name: string;
-  frameCount: number;
-  images: HTMLImageElement[];
-  width: number;
-  height: number;
-  scenes: ZoomScene[];
-  createdAt: number;
-}
+import type { ClipData } from "@/types/scenes";
 
 interface VideoUploaderProps {
-  onAddClip: (clip: DynamicClip) => void;
+  onAddClip: (clip: ClipData) => void;
+  existingClipCount?: number;
 }
 
-export function VideoUploader({ onAddClip }: VideoUploaderProps) {
+export function VideoUploader({ onAddClip, existingClipCount = 0 }: VideoUploaderProps) {
   const [extracting, setExtracting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState("");
@@ -41,7 +31,7 @@ export function VideoUploader({ onAddClip }: VideoUploaderProps) {
         setMessage(`Extrayendo frames... ${Math.round(p * 100)}%`);
       });
 
-      const clip: DynamicClip = {
+      const clip: ClipData = {
         id: "clip_" + Date.now(),
         name,
         frameCount: result.count,
@@ -49,7 +39,7 @@ export function VideoUploader({ onAddClip }: VideoUploaderProps) {
         width: result.width,
         height: result.height,
         scenes: [],
-        createdAt: Date.now(),
+        cards: [],
       };
 
       onAddClip(clip);
@@ -63,9 +53,12 @@ export function VideoUploader({ onAddClip }: VideoUploaderProps) {
 
   return (
     <div className="space-y-3">
-      <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Subir video</p>
+      <div className="flex items-center justify-between">
+        <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">
+          {existingClipCount > 0 ? `Añadir otro video (${existingClipCount} actuales)` : "Subir video"}
+        </p>
+      </div>
 
-      {/* Drop zone */}
       <div
         className="rounded-lg border-2 border-dashed border-white/15 p-6 text-center cursor-pointer hover:border-accent/50 transition-colors"
         onClick={() => fileInputRef.current?.click()}
@@ -73,7 +66,7 @@ export function VideoUploader({ onAddClip }: VideoUploaderProps) {
         onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); }}
       >
         <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-          + Nuevo video
+          + {existingClipCount > 0 ? "Añadir otro video" : "Nuevo video"}
         </p>
         <p className="mt-1 text-[10px] text-zinc-600">
           Arrastra un .mp4 aquí o haz clic
@@ -87,7 +80,6 @@ export function VideoUploader({ onAddClip }: VideoUploaderProps) {
         />
       </div>
 
-      {/* Progress */}
       {extracting && (
         <div className="space-y-2">
           <p className="font-mono text-[10px] text-zinc-400">{message}</p>
@@ -106,8 +98,6 @@ export function VideoUploader({ onAddClip }: VideoUploaderProps) {
       {!extracting && message.startsWith("Error") && (
         <p className="font-mono text-[10px] text-red-400">{message}</p>
       )}
-
-      {/* Clip list is rendered externally by EditorSidebar */}
     </div>
   );
 }

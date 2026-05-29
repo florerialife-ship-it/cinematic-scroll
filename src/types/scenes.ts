@@ -18,6 +18,9 @@ export interface ZoomScene {
   zoom: ZoomCamera;
   hold: number;
   card: ZoomCard | null;
+  embeddedFrames?: HTMLImageElement[];
+  embeddedFrameCount?: number;
+  videoBlobUrl?: string;
 }
 
 export interface FrameGeometry {
@@ -86,9 +89,42 @@ export interface Project {
   frames: FrameSet;
   scenes: ZoomScene[];
   settings: ProjectSettings;
-  /** Only for dynamic projects: in-memory images */
   images?: HTMLImageElement[];
-  /** Only for dynamic projects: video dimensions */
   videoWidth?: number;
   videoHeight?: number;
+}
+
+// ── Multi-clip dynamic project types ──
+
+export interface TextCard {
+  id: string;
+  show: number;
+  hide: number;
+  quote: string;
+  speaker: string;
+  film: string;
+  fontSize?: number;
+  color?: string;
+}
+
+export interface ClipData {
+  id: string;
+  name: string;
+  frameCount: number;
+  images: HTMLImageElement[];
+  width: number;
+  height: number;
+  scenes: ZoomScene[];
+  cards: TextCard[];
+}
+
+export interface ProjectData {
+  id: string;
+  name: string;
+  description?: string;
+  badge?: string;
+  title?: string;
+  titleHighlight?: string;
+  clips: ClipData[];
+  createdAt: number;
 }

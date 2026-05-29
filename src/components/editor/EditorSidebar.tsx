@@ -33,7 +33,7 @@ export function EditorSidebar() {
     addHeroDialogue, removeHeroDialogue,
     addCineBeat, removeCineBeat,
     updateHeroScenes, updateCineScenes,
-    dynamicClips, addDynamicClip, removeDynamicClip,
+    dynamicProjects, addDynamicProject, removeDynamicProject, addClipToProject, removeClipFromProject, updateProjectText,
     resetAll,
   } = useCinematic();
 
@@ -286,22 +286,42 @@ export function EditorSidebar() {
 
               <hr className="border-white/5" />
 
-              <VideoUploader onAddClip={addDynamicClip} />
+              <VideoUploader
+                onAddClip={(clip) => {
+                  // Add to existing projects or create new one
+                  if (dynamicProjects.length > 0) {
+                    addClipToProject(dynamicProjects[dynamicProjects.length - 1].id, clip);
+                  } else {
+                    addDynamicProject({
+                      id: "proj_" + Date.now(),
+                      name: "Proyecto " + (dynamicProjects.length + 1),
+                      clips: [clip],
+                      createdAt: Date.now(),
+                    });
+                  }
+                }}
+                existingClipCount={dynamicProjects.length > 0 ? dynamicProjects[dynamicProjects.length - 1].clips.length : 0}
+              />
 
               {/* Built-in sections — always visible for management */}
               <hr className="border-white/5" />
-              <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Secciones del proyecto ({2 + dynamicClips.length})</p>
+              <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Secciones del proyecto ({2 + dynamicProjects.length})</p>
               {([
                 { name: "Video 1 — Hero", frames: 121, scenes: config.hero.scenes.length, tab: "Video 1" as const, builtin: true, clipId: "" },
                 { name: "Video 2 — Cinematic", frames: 181, scenes: config.cine.scenes.length, tab: "Video 2" as const, builtin: true, clipId: "" },
-                ...dynamicClips.map((clip) => ({
-                  name: clip.name,
-                  frames: clip.frameCount,
-                  scenes: clip.scenes.length,
-                  tab: "Video 1" as const,
-                  builtin: false,
-                  clipId: clip.id,
-                })),
+                ...dynamicProjects.map((proj) => {
+                  const totalFrames = proj.clips.reduce((s, c) => s + c.frameCount, 0);
+                  const totalScenes = proj.clips.reduce((s, c) => s + c.scenes.length, 0);
+                  return {
+                    name: proj.name + (proj.clips.length > 1 ? ` (${proj.clips.length} videos)` : ""),
+                    frames: totalFrames,
+                    scenes: totalScenes,
+                    tab: "Video 1" as const,
+                    builtin: false,
+                    clipId: proj.id,
+                    clipCount: proj.clips.length,
+                  };
+                }),
               ].map((s) => (
                 <div key={s.name + (s.builtin ? "" : s.clipId)} className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2.5">
                   <div className="min-w-0 flex-1">
@@ -322,7 +342,7 @@ export function EditorSidebar() {
                     </button>
                     {!s.builtin && "clipId" in s && (
                       <button
-                        onClick={() => removeDynamicClip(s.clipId)}
+                        onClick={() => removeDynamicProject(s.clipId)}
                         className="rounded border border-red-500/30 px-1.5 py-0.5 font-mono text-[9px] text-red-400 hover:bg-red-500/10 transition-colors"
                       >
                         ✕
@@ -366,6 +386,23 @@ export function EditorSidebar() {
                 {select<TitleWeight>("Peso", h.titleWeight, ["font-normal", "font-medium", "font-semibold", "font-bold", "font-extrabold"], (v) => updateHero({ titleWeight: v }))}
                 {select<TextPosition>("Posición", h.textPosition, ["bottom-left", "bottom-center", "bottom-right", "top-left", "top-right", "center"], (v) => updateHero({ textPosition: v }))}
               </div>
+
+              {/* Dynamic project text editor */}
+              {dynamicProjects.length > 0 && (
+                <>
+                  <hr className="border-white/5" />
+                  <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Textos — Proyectos</p>
+                  {dynamicProjects.map((proj) => (
+                    <div key={proj.id} className="space-y-2.5 rounded-lg border border-white/10 bg-white/[0.02] p-3">
+                      <p className="font-mono text-[10px] text-zinc-400 truncate">{proj.name}</p>
+                      {input("Badge", proj.badge || "", (v) => updateProjectText(proj.id, { badge: v }))}
+                      {input("Título", proj.title || "", (v) => updateProjectText(proj.id, { title: v }))}
+                      {input("Resaltado", proj.titleHighlight || "", (v) => updateProjectText(proj.id, { titleHighlight: v }))}
+                      {input("Descripción", proj.description || "", (v) => updateProjectText(proj.id, { description: v }))}
+                    </div>
+                  ))}
+                </>
+              )}
 
               <hr className="border-white/5" />
 

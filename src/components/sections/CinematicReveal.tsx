@@ -1,14 +1,41 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { EyebrowBadge } from "@/components/ui/EyebrowBadge";
 import { HudFrame } from "@/components/ui/HudFrame";
 import { useCinematic, titleSizeMap } from "@/lib/CinematicContext";
 import { useCinematicSection } from "@/lib/useCinematicSection";
+import { useCanvasContextMenu } from "@/components/ui/CanvasContextMenu";
+import { CardNavigator } from "@/components/ui/CardNavigator";
+import { buildTimeline } from "@/lib/zoomCamera";
+import type { ZoomScene } from "@/types/scenes";
 import { CINE_FRAME_COUNT, cineFramePath } from "@/lib/cinematic";
 
 export function CinematicReveal() {
-  const { config, setActiveSection, setEditorState, updateCineScenes } = useCinematic();
+  const { config, setActiveSection, setEditorState, updateCineScenes, updateCine } = useCinematic();
+  const onDeleteScene = useCallback((index: number) => {
+    updateCineScenes(config.cine.scenes.filter((_, i) => i !== index));
+  }, [config.cine.scenes, updateCineScenes]);
+
+  // Right-click context menu for adding clean text cards
+  const onAddCard = useCallback((data: { title: string; description: string; show: number; hide: number; fontSize?: number; color?: string }) => {
+    const newCard = {
+      id: "rc_" + Date.now(),
+      show: data.show,
+      hide: data.hide,
+      label: "",
+      quote: data.title,
+      speaker: "",
+      film: data.description || "",
+      fontSize: data.fontSize,
+      color: data.color,
+    };
+    updateCine({ beats: [...config.cine.beats, newCard] });
+  }, [config.cine.beats, updateCine]);
+
+  const onDeleteTextCard = useCallback((cardId: string) => {
+    updateCine({ beats: config.cine.beats.filter((b) => b.id !== cardId) });
+  }, [config.cine.beats, updateCine]);
   const g = config.global;
   const c = config.cine;
 
@@ -36,6 +63,16 @@ export function CinematicReveal() {
     setEditorState({ activeCamera: camRef.current, activeFrameIndex: frameIndex });
   }, [setEditorState]);
 
+  const onAddVideo = useCallback(async (file: File, camState: { cx: number; cy: number; scale: number; frame: number }) => {
+    const blobUrl = URL.createObjectURL(file);
+    const scene: ZoomScene = {
+      atFrame: camState.frame,
+      zoom: { cx: camState.cx, cy: camState.cy, scale: Math.max(2, camState.scale) },
+      hold: 90, card: null, videoBlobUrl: blobUrl,
+    };
+    updateCineScenes([...config.cine.scenes, scene]);
+  }, [config.cine.scenes, updateCineScenes]);
+
   const onEditorCapture = useCallback((point: {
     atFrame: number;
     zoom: { cx: number; cy: number; scale: number };
@@ -45,7 +82,7 @@ export function CinematicReveal() {
     updateCineScenes([...c.scenes, point]);
   }, [c.scenes, updateCineScenes]);
 
-  const { loaded, loadProgress, visibleIds, camRef, editorHud } = useCinematicSection({
+  const { loaded, loadProgress, visibleIds, camRef, editorHud, getEditorState } = useCinematicSection({
     frameCount: CINE_FRAME_COUNT,
     getFramePath: cineFramePath,
     sectionRef,
@@ -59,7 +96,36 @@ export function CinematicReveal() {
     onFrame,
     visibilityItems: c.beats,
     onEditorCapture,
+    onDeleteScene,
   });
+
+  const { renderMenu, renderEditor, renderFileInput } = useCanvasContextMenu({
+    canvasRef, sectionRef, onAddCard, onAddVideo,
+    getCamState: getEditorState,
+  });
+
+  const stopPoints = useMemo(() => {
+    const points: number[] = [];
+    if (c.scenes.length > 0) {
+      const tl = buildTimeline(c.scenes, CINE_FRAME_COUNT);
+      for (const seg of tl.segments) {
+        if (seg.type === "zoom") {
+          points.push((seg.startUnit + seg.hold! / 2) / tl.totalUnits);
+        }
+      }
+    }
+    c.beats.forEach((b) => points.push((b.show + b.hide) / 2));
+    return points.sort((a, b) => a - b);
+  }, [c.scenes, c.beats]);
+
+  const getProgress = useCallback(() => {
+    const section = sectionRef.current;
+    if (!section) return 0;
+    const rect = section.getBoundingClientRect();
+    const parentWidth = (section.parentElement?.parentElement as HTMLElement)?.clientWidth || window.innerWidth;
+    const scrollable = section.offsetWidth - parentWidth;
+    return scrollable <= 0 ? 0 : Math.min(1, Math.max(0, -rect.left / scrollable));
+  }, []);
 
   // Report when this section is in view
   useEffect(() => {
@@ -184,21 +250,28 @@ export function CinematicReveal() {
         {/* Beat cards - desktop */}
         {c.beats.map((b, i) => {
           const visible = visibleIds.has(b.id);
+          const isClean = !b.speaker;
           const position =
             i === 0 ? "top-[24%] left-6 md:left-12"
             : i === 1 ? "top-1/2 -translate-y-1/2 left-6 md:left-12"
             : "bottom-24 left-6 md:bottom-28 md:left-12";
           return (
             <div key={b.id} className={`pointer-events-none absolute ${position} z-20 hidden w-[420px] max-w-[90vw] md:block`}>
-              <figure className={`card-surface pointer-events-auto p-6 transition-all duration-400 ease-out ${visible ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0"}`}>
-                <span className="font-mono text-[10px] uppercase tracking-[0.3em]" style={{ color: g.accentColor }}>{b.label}</span>
-                <blockquote className="mt-3 font-sans text-xl font-medium leading-snug tracking-tight" style={{ color: g.foregroundColor }}>
-                  &ldquo;{b.quote}&rdquo;
+              <figure className={`pointer-events-auto p-6 transition-all duration-400 ease-out group relative ${visible ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0"} ${isClean ? "card-clean" : "card-surface"}`}>
+                {isClean && (
+                  <button onClick={(e) => { e.stopPropagation(); onDeleteTextCard(b.id); }} className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-red-500/80 text-white text-[10px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600 z-10">×</button>
+                )}
+                {b.label && <span className="font-mono text-[10px] uppercase tracking-[0.3em]" style={{ color: g.accentColor }}>{b.label}</span>}
+                <blockquote className={`font-sans font-semibold leading-snug tracking-tight ${b.label ? "mt-3" : ""}`} style={{ color: (isClean && b.color) ? b.color : g.foregroundColor, fontSize: (isClean && b.fontSize) ? `${b.fontSize}px` : undefined }}>
+                  {isClean ? b.quote : `"${b.quote}"`}
                 </blockquote>
-                <figcaption className="mt-4 flex items-center justify-between">
-                  <span className="font-sans text-sm text-zinc-300">{b.speaker}</span>
-                  <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-zinc-400">{b.film}</span>
-                </figcaption>
+                {!isClean && (
+                  <figcaption className="mt-4 flex items-center justify-between">
+                    <span className="font-sans text-sm text-zinc-300">{b.speaker}</span>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-zinc-400">{b.film}</span>
+                  </figcaption>
+                )}
+                {isClean && b.film && <p className="mt-2 font-sans" style={{ fontSize: b.fontSize ? `${b.fontSize * 0.55}px` : undefined, color: b.color ? `${b.color}99` : undefined }}>{b.film}</p>}
               </figure>
             </div>
           );
@@ -208,16 +281,23 @@ export function CinematicReveal() {
         <div className="pointer-events-none absolute inset-x-0 top-[36%] z-20 flex flex-col gap-3 px-6 md:hidden">
           {c.beats.map((b) => {
             const visible = visibleIds.has(b.id);
+            const isClean = !b.speaker;
             return (
-              <figure key={b.id} className={`card-surface pointer-events-auto p-5 transition-all duration-400 ease-out ${visible ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"}`}>
-                <span className="font-mono text-[9px] uppercase tracking-[0.28em]" style={{ color: g.accentColor }}>{b.label}</span>
-                <blockquote className="mt-2 font-sans text-base font-medium leading-snug" style={{ color: g.foregroundColor }}>
-                  &ldquo;{b.quote}&rdquo;
+              <figure key={b.id} className={`pointer-events-auto p-5 transition-all duration-400 ease-out group relative ${visible ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"} ${isClean ? "card-clean" : "card-surface"}`}>
+                {isClean && (
+                  <button onClick={(e) => { e.stopPropagation(); onDeleteTextCard(b.id); }} className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-red-500/80 text-white text-[10px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600 z-10">×</button>
+                )}
+                {b.label && <span className="font-mono text-[9px] uppercase tracking-[0.28em]" style={{ color: g.accentColor }}>{b.label}</span>}
+                <blockquote className={`font-sans font-semibold leading-snug ${b.label ? "mt-2" : ""}`} style={{ color: (isClean && b.color) ? b.color : g.foregroundColor, fontSize: (isClean && b.fontSize) ? `${b.fontSize * 0.7}px` : undefined }}>
+                  {isClean ? b.quote : `"${b.quote}"`}
                 </blockquote>
-                <figcaption className="mt-3 flex items-center justify-between">
-                  <span className="font-sans text-xs text-zinc-300">{b.speaker}</span>
-                  <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-zinc-400">{b.film}</span>
-                </figcaption>
+                {!isClean && (
+                  <figcaption className="mt-3 flex items-center justify-between">
+                    <span className="font-sans text-xs text-zinc-300">{b.speaker}</span>
+                    <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-zinc-400">{b.film}</span>
+                  </figcaption>
+                )}
+                {isClean && b.film && <p className="mt-1 font-sans" style={{ fontSize: b.fontSize ? `${b.fontSize * 0.4}px` : undefined, color: b.color ? `${b.color}99` : undefined }}>{b.film}</p>}
               </figure>
             );
           })}
@@ -248,6 +328,10 @@ export function CinematicReveal() {
           </div>
         )}
       </div>
+      {renderMenu()}
+      {renderEditor()}
+      {renderFileInput()}
+      <CardNavigator getProgress={getProgress} stopPoints={stopPoints} sectionRef={sectionRef} />
     </section>
   );
 }

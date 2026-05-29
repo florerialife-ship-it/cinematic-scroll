@@ -9,7 +9,7 @@ interface GalleryProps {
 }
 
 export function Gallery({ onOpenProject }: GalleryProps) {
-  const { config, dynamicClips } = useCinematic();
+  const { config, dynamicProjects } = useCinematic();
   const [showNew, setShowNew] = useState(false);
   const g = config.global;
 
@@ -34,15 +34,20 @@ export function Gallery({ onOpenProject }: GalleryProps) {
 
   const allProjects = [
     ...builtinProjects,
-    ...dynamicClips.map((clip) => ({
-      id: `dynamic-${clip.id}`,
-      name: clip.name,
-      description: `${clip.frameCount} frames extraídos · ${clip.scenes.length} escenas`,
-      frames: clip.frameCount,
-      scenes: clip.scenes.length,
-      builtin: false,
-      clipId: clip.id,
-    })),
+    ...dynamicProjects.map((proj) => {
+      const totalFrames = proj.clips.reduce((s, c) => s + c.frameCount, 0);
+      const totalScenes = proj.clips.reduce((s, c) => s + c.scenes.length, 0);
+      return {
+        id: `dynamic-${proj.id}`,
+        name: proj.name,
+        description: `${proj.clips.length} video(s) · ${totalFrames} frames · ${totalScenes} escenas`,
+        frames: totalFrames,
+        scenes: totalScenes,
+        builtin: false,
+        clipId: proj.id,
+        clipCount: proj.clips.length,
+      };
+    }),
   ];
 
   if (showNew) {
@@ -104,6 +109,9 @@ export function Gallery({ onOpenProject }: GalleryProps) {
               </div>
 
               <div className="mt-4 flex items-center gap-3 font-mono text-[10px] text-zinc-600">
+                {!proj.builtin && (proj as any).clipCount > 1 && (
+                  <>{(proj as any).clipCount} videos · </>
+                )}
                 <span>{proj.frames} frames</span>
                 <span>·</span>
                 <span>{proj.scenes} escenas</span>

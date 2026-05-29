@@ -17,7 +17,7 @@ const staticSlides: Slide[] = [
 ];
 
 export function TimelineBar() {
-  const { config, activeSection, setActiveSection, dynamicClips } = useCinematic();
+  const { config, activeSection, setActiveSection, dynamicProjects } = useCinematic();
   const [, setTick] = useState(0);
 
   // Re-render on scroll to update active section detection
@@ -29,23 +29,29 @@ export function TimelineBar() {
   const g = config.global;
 
   // Build slides including dynamic clips
-  const dynamicSlides: Slide[] = dynamicClips.map((clip, i) => ({
-    id: `dynamic-${clip.id}`,
-    label: clip.name,
-    number: String(staticSlides.length + i + 1).padStart(2, "0"),
-    isDynamic: true,
-  }));
+  const dynamicSlides: Slide[] = dynamicProjects.flatMap((proj, pi) =>
+    proj.clips.map((clip, ci) => ({
+      id: `dynamic-${proj.id}-${clip.id}`,
+      label: proj.clips.length > 1 ? `${proj.name} · ${clip.name}` : proj.name,
+      number: String(staticSlides.length + pi + ci + 1).padStart(2, "0"),
+      isDynamic: true,
+      projectId: proj.id,
+      clipId: clip.id,
+    }))
+  );
   const slides = [...staticSlides, ...dynamicSlides];
   // Determine active section: check if a dynamic section is in view
   let activeId: string = activeSection;
-  if (dynamicClips.length > 0) {
-    for (const clip of dynamicClips) {
-      const el = document.getElementById(`dynamic-${clip.id}`);
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        if (rect.left <= 100 && rect.right >= window.innerWidth - 100) {
-          activeId = `dynamic-${clip.id}`;
-          break;
+  if (dynamicProjects.length > 0) {
+    for (const proj of dynamicProjects) {
+      for (const clip of proj.clips) {
+        const el = document.getElementById(`dynamic-${proj.id}-${clip.id}`);
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          if (rect.left <= 100 && rect.right >= window.innerWidth - 100) {
+            activeId = `dynamic-${proj.id}-${clip.id}`;
+            break;
+          }
         }
       }
     }
@@ -55,7 +61,7 @@ export function TimelineBar() {
   const scrollToSection = (id: string, isDynamic?: boolean, clipId?: string) => {
     const lenis = (window as unknown as Record<string, { scrollTo: (t: number | string, opts?: { duration?: number }) => void }>).__lenis;
     if (isDynamic) {
-      const el = document.getElementById(`dynamic-${clipId}`);
+      const el = document.getElementById(id);
       if (el && lenis) {
         lenis.scrollTo(el.getBoundingClientRect().left + (lenis as unknown as { scroll: number }).scroll, { duration: 1.8 });
       } else if (el) {
@@ -107,7 +113,7 @@ export function TimelineBar() {
 
                 {/* Dot + label */}
                 <button
-                  onClick={() => scrollToSection(slide.id, slide.isDynamic, slide.id.replace("dynamic-", ""))}
+                  onClick={() => scrollToSection(slide.id, slide.isDynamic, slide.id)}
                   className="group flex items-center gap-2.5 transition-all duration-300"
                   title={`Ir a ${slide.label}`}
                 >

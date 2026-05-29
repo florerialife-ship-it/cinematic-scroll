@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useCinematic } from "@/lib/CinematicContext";
 import { Gallery } from "@/components/gallery/Gallery";
 import { SmoothScrollProvider } from "@/components/providers/SmoothScrollProvider";
@@ -14,7 +14,7 @@ import { DynamicVideoSection } from "@/components/sections/DynamicVideoSection";
 export function AppRouter() {
   const [mode, setMode] = useState<"gallery" | "viewer">("gallery");
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const { dynamicClips } = useCinematic();
+  const { dynamicProjects, updateProjectClipScenes, updateProjectClipCards } = useCinematic();
 
   const handleOpenProject = useCallback((projectId: string) => {
     setActiveProjectId(projectId);
@@ -26,9 +26,19 @@ export function AppRouter() {
     setActiveProjectId(null);
   }, []);
 
+  // Force Lenis resize whenever total clip count changes
+  const totalClips = dynamicProjects.reduce((s, p) => s + p.clips.length, 0);
+  useEffect(() => {
+    const lenis = (window as any).__lenis;
+    if (lenis && mode === "viewer") {
+      requestAnimationFrame(() => lenis.resize());
+      setTimeout(() => lenis.resize(), 300);
+    }
+  }, [totalClips, mode]);
+
   const isBuiltin = activeProjectId === "hero" || activeProjectId === "cine" || !activeProjectId;
-  const activeDynamicClip = activeProjectId?.startsWith("dynamic-")
-    ? dynamicClips.find((c) => `dynamic-${c.id}` === activeProjectId)
+  const activeProject = activeProjectId?.startsWith("dynamic-")
+    ? dynamicProjects.find((p) => `dynamic-${p.id}` === activeProjectId)
     : null;
 
   return (
@@ -42,10 +52,21 @@ export function AppRouter() {
               <>
                 <Hero />
                 <CinematicReveal />
-                <DynamicVideoSectionRenderer />
+                <DynamicProjectsRenderer />
               </>
-            ) : activeDynamicClip ? (
-              <DynamicVideoSection clip={activeDynamicClip} index={0} />
+            ) : activeProject ? (
+              <>
+                {activeProject.clips.map((clip, i) => (
+                  <DynamicVideoSection
+                    key={clip.id}
+                    clip={clip}
+                    index={i}
+                    projectId={activeProject.id}
+                    onUpdateScenes={updateProjectClipScenes}
+                    onUpdateCards={updateProjectClipCards}
+                  />
+                ))}
+              </>
             ) : null}
             <footer
               id="footer"
@@ -70,14 +91,28 @@ export function AppRouter() {
   );
 }
 
-/** Renders dynamic clips when viewing all projects (built-in mode) */
-function DynamicVideoSectionRenderer() {
-  const { dynamicClips } = useCinematic();
-  if (dynamicClips.length === 0) return null;
+function DynamicProjectsRenderer() {
+  const { dynamicProjects, updateProjectClipScenes, updateProjectClipCards } = useCinematic();
+  if (dynamicProjects.length === 0) return null;
+
+  useEffect(() => {
+    const lenis = (window as any).__lenis;
+    if (lenis) requestAnimationFrame(() => lenis.resize());
+  }, [dynamicProjects.length]);
+
   return (
     <>
-      {dynamicClips.map((clip, i) => (
-        <DynamicVideoSection key={clip.id} clip={clip} index={i} />
+      {dynamicProjects.map((project) => (
+        project.clips.map((clip, i) => (
+          <DynamicVideoSection
+            key={clip.id}
+            clip={clip}
+            index={i}
+            projectId={project.id}
+            onUpdateScenes={updateProjectClipScenes}
+            onUpdateCards={updateProjectClipCards}
+          />
+        ))
       ))}
     </>
   );

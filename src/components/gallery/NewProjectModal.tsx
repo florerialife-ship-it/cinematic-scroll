@@ -3,7 +3,7 @@
 import { useState, useRef, useCallback } from "react";
 import { useCinematic } from "@/lib/CinematicContext";
 import { extractFrames } from "@/lib/extractor";
-import type { DynamicClip } from "@/components/editor/VideoUploader";
+import type { ClipData, ProjectData } from "@/types/scenes";
 
 interface NewProjectModalProps {
   onClose: () => void;
@@ -11,7 +11,7 @@ interface NewProjectModalProps {
 }
 
 export function NewProjectModal({ onClose, onProjectCreated }: NewProjectModalProps) {
-  const { config, addDynamicClip } = useCinematic();
+  const { config, addDynamicProject } = useCinematic();
   const g = config.global;
 
   const [title, setTitle] = useState("");
@@ -25,6 +25,7 @@ export function NewProjectModal({ onClose, onProjectCreated }: NewProjectModalPr
   const handleCreate = useCallback(async () => {
     const name = title.trim() || "Sin título";
     const projectId = "proj_" + Date.now();
+    const clipId = "clip_" + Date.now();
 
     if (videoFile) {
       setExtracting(true);
@@ -33,16 +34,24 @@ export function NewProjectModal({ onClose, onProjectCreated }: NewProjectModalPr
         const result = await extractFrames(videoFile, { fps: 12, maxWidth: 1280 }, (p) => {
           setProgress(p);
         });
-        addDynamicClip({
-          id: projectId,
-          name,
+        const clip: ClipData = {
+          id: clipId,
+          name: videoFile.name.replace(/\.[^.]+$/, ""),
           frameCount: result.count,
           images: result.images,
           width: result.width,
           height: result.height,
           scenes: [],
+          cards: [],
+        };
+        const project: ProjectData = {
+          id: projectId,
+          name,
+          description: description.trim() || undefined,
+          clips: [clip],
           createdAt: Date.now(),
-        });
+        };
+        addDynamicProject(project);
         onClose();
         onProjectCreated(`dynamic-${projectId}`);
       } catch (err) {
@@ -50,20 +59,18 @@ export function NewProjectModal({ onClose, onProjectCreated }: NewProjectModalPr
         setExtracting(false);
       }
     } else {
-      addDynamicClip({
+      const project: ProjectData = {
         id: projectId,
         name,
-        frameCount: 0,
-        images: [],
-        width: 1920,
-        height: 1080,
-        scenes: [],
+        description: description.trim() || undefined,
+        clips: [],
         createdAt: Date.now(),
-      });
+      };
+      addDynamicProject(project);
       onClose();
       onProjectCreated(`dynamic-${projectId}`);
     }
-  }, [title, videoFile, addDynamicClip, onClose, onProjectCreated]);
+  }, [title, description, videoFile, addDynamicProject, onClose, onProjectCreated]);
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-6" style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)" }}>

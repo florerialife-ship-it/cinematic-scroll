@@ -45,4 +45,12 @@ export const BEATS: Beat[] = [
   },
 ];
 
-export const CINE_SCENES: ZoomScene[] = [];
+export const CINE_SCENES: ZoomScene[] = [
+  {
+    atFrame: 170,
+    zoom: { cx: 0.50, cy: 0.45, scale: 2.5 },
+    hold: 90,
+    card: null,
+    videoBlobUrl: "/videos/cierre.mp4",
+  },
+];

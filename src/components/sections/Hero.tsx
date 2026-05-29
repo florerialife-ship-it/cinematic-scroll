@@ -1,20 +1,61 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { EyebrowBadge } from "@/components/ui/EyebrowBadge";
 import { HudFrame } from "@/components/ui/HudFrame";
 import { useCinematic, titleSizeMap, textPositionClasses } from "@/lib/CinematicContext";
 import { useCinematicSection } from "@/lib/useCinematicSection";
+import { useCanvasContextMenu } from "@/components/ui/CanvasContextMenu";
+import { CardNavigator } from "@/components/ui/CardNavigator";
+import { buildTimeline } from "@/lib/zoomCamera";
+import type { ZoomScene } from "@/types/scenes";
 import { FRAME_COUNT, HERO_TEXT_FADE_END, framePath } from "@/lib/hero";
 
 export function Hero() {
-  const { config, setActiveSection, setEditorState, updateHeroScenes } = useCinematic();
+  const { config, setActiveSection, setEditorState, updateHeroScenes, updateHero } = useCinematic();
+  const onDeleteScene = useCallback((index: number) => {
+    updateHeroScenes(config.hero.scenes.filter((_, i) => i !== index));
+  }, [config.hero.scenes, updateHeroScenes]);
   const g = config.global;
   const h = config.hero;
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cardLayerRef = useRef<HTMLDivElement | null>(null);
+
+  // Right-click context menu for adding clean text cards
+  const onAddCard = useCallback((data: { title: string; description: string; show: number; hide: number; fontSize?: number; color?: string }) => {
+    const newCard = {
+      id: "rc_" + Date.now(),
+      show: data.show,
+      hide: data.hide,
+      quote: data.title,
+      speaker: "",
+      film: data.description || "",
+      fontSize: data.fontSize,
+      color: data.color,
+    };
+    updateHero({ dialogues: [...config.hero.dialogues, newCard] });
+  }, [config.hero.dialogues, updateHero]);
+
+  // Handle video embed in Hero
+  const onAddVideo = useCallback(async (file: File, camState: { cx: number; cy: number; scale: number; frame: number }) => {
+    const blobUrl = URL.createObjectURL(file);
+    const scene: ZoomScene = {
+      atFrame: camState.frame,
+      zoom: { cx: camState.cx, cy: camState.cy, scale: Math.max(2, camState.scale) },
+      hold: 90,
+      card: null,
+      videoBlobUrl: blobUrl,
+    };
+    updateHeroScenes([...config.hero.scenes, scene]);
+  }, [config.hero.scenes, updateHeroScenes]);
+
+  // Delete a text card directly
+  const onDeleteTextCard = useCallback((cardId: string) => {
+    updateHero({ dialogues: config.hero.dialogues.filter((d) => d.id !== cardId) });
+  }, [config.hero.dialogues, updateHero]);
+
   const heroTextRef = useRef<HTMLDivElement | null>(null);
   const progressFillRef = useRef<HTMLDivElement | null>(null);
   const seqReadoutRef = useRef<HTMLSpanElement | null>(null);
@@ -37,7 +78,7 @@ export function Hero() {
     updateHeroScenes([...h.scenes, point]);
   }, [h.scenes, updateHeroScenes]);
 
-  const { loaded, loadProgress, visibleIds, camRef, editorHud } = useCinematicSection({
+  const { loaded, loadProgress, visibleIds, camRef, editorHud, getEditorState } = useCinematicSection({
     frameCount: FRAME_COUNT,
     getFramePath: framePath,
     sectionRef,
@@ -51,7 +92,37 @@ export function Hero() {
     onFrame,
     visibilityItems: h.dialogues,
     onEditorCapture,
+    onDeleteScene,
   });
+
+  const { renderMenu, renderEditor, renderFileInput } = useCanvasContextMenu({
+    canvasRef, sectionRef, onAddCard, onAddVideo,
+    getCamState: getEditorState,
+  });
+
+  // Compute stop points using timeline for exact zoom peak positions
+  const stopPoints = useMemo(() => {
+    const points: number[] = [];
+    if (h.scenes.length > 0) {
+      const tl = buildTimeline(h.scenes, FRAME_COUNT);
+      for (const seg of tl.segments) {
+        if (seg.type === "zoom") {
+          points.push((seg.startUnit + seg.hold! / 2) / tl.totalUnits);
+        }
+      }
+    }
+    h.dialogues.forEach((d) => points.push((d.show + d.hide) / 2));
+    return points.sort((a, b) => a - b);
+  }, [h.scenes, h.dialogues]);
+
+  const getProgress = useCallback(() => {
+    const section = sectionRef.current;
+    if (!section) return 0;
+    const rect = section.getBoundingClientRect();
+    const parentWidth = (section.parentElement?.parentElement as HTMLElement)?.clientWidth || window.innerWidth;
+    const scrollable = section.offsetWidth - parentWidth;
+    return scrollable <= 0 ? 0 : Math.min(1, Math.max(0, -rect.left / scrollable));
+  }, []);
 
   // Report when this section is in view
   useEffect(() => {
@@ -173,6 +244,7 @@ export function Hero() {
         {/* Dialogue cards - desktop */}
         {h.dialogues.map((d, i) => {
           const visible = visibleIds.has(d.id);
+          const isClean = !d.speaker; // no speaker = clean text card
           const position =
             i === 0 ? "top-[22%] right-6 md:right-12"
             : i === 1 ? "top-1/2 -translate-y-1/2 right-6 md:right-12"
@@ -180,15 +252,33 @@ export function Hero() {
           return (
             <div key={d.id} className={`pointer-events-none absolute ${position} z-20 hidden w-[420px] max-w-[90vw] md:block`}>
               <figure
-                className={`card-surface pointer-events-auto p-6 transition-all duration-400 ease-out ${visible ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0"}`}
+                className={`pointer-events-auto p-6 transition-all duration-400 ease-out group relative ${visible ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0"} ${isClean ? "card-clean" : "card-surface"}`}
               >
-                <blockquote className="font-sans text-xl font-medium leading-snug tracking-tight" style={{ color: g.foregroundColor }}>
-                  &ldquo;{d.quote}&rdquo;
+                {isClean && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onDeleteTextCard(d.id); }}
+                    className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-red-500/80 text-white text-[10px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600 z-10"
+                    title="Eliminar tarjeta"
+                  >×</button>
+                )}
+                <blockquote
+                  className="font-sans font-semibold leading-snug tracking-tight"
+                  style={{
+                    color: (isClean && d.color) ? d.color : g.foregroundColor,
+                    fontSize: (isClean && d.fontSize) ? `${d.fontSize}px` : undefined,
+                  }}
+                >
+                  {isClean ? d.quote : `"${d.quote}"`}
                 </blockquote>
-                <figcaption className="mt-4 flex items-center justify-between">
-                  <span className="font-sans text-sm text-zinc-300">{d.speaker}</span>
-                  <span className="font-mono text-[10px] uppercase tracking-[0.24em]" style={{ color: g.accentColor }}>{d.film}</span>
-                </figcaption>
+                {!isClean && (
+                  <figcaption className="mt-4 flex items-center justify-between">
+                    <span className="font-sans text-sm text-zinc-300">{d.speaker}</span>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.24em]" style={{ color: g.accentColor }}>{d.film}</span>
+                  </figcaption>
+                )}
+                {isClean && d.film && (
+                  <p className="mt-2 font-sans" style={{ fontSize: d.fontSize ? `${(d.fontSize * 0.55)}px` : undefined, color: d.color ? `${d.color}99` : undefined }}>{d.film}</p>
+                )}
               </figure>
             </div>
           );
@@ -198,18 +288,36 @@ export function Hero() {
         <div className="pointer-events-none absolute inset-x-0 top-[38%] z-20 flex flex-col gap-3 px-6 md:hidden">
           {h.dialogues.map((d) => {
             const visible = visibleIds.has(d.id);
+            const isClean = !d.speaker;
             return (
               <figure
                 key={d.id}
-                className={`card-surface pointer-events-auto p-5 transition-all duration-400 ease-out ${visible ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"}`}
+                className={`pointer-events-auto p-5 transition-all duration-400 ease-out group relative ${visible ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"} ${isClean ? "card-clean" : "card-surface"}`}
               >
-                <blockquote className="font-sans text-base font-medium leading-snug" style={{ color: g.foregroundColor }}>
-                  &ldquo;{d.quote}&rdquo;
+                {isClean && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onDeleteTextCard(d.id); }}
+                    className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-red-500/80 text-white text-[10px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600 z-10"
+                  >×</button>
+                )}
+                <blockquote
+                  className="font-sans font-semibold leading-snug"
+                  style={{
+                    color: (isClean && d.color) ? d.color : g.foregroundColor,
+                    fontSize: (isClean && d.fontSize) ? `${d.fontSize * 0.7}px` : undefined,
+                  }}
+                >
+                  {isClean ? d.quote : `"${d.quote}"`}
                 </blockquote>
-                <figcaption className="mt-3 flex items-center justify-between">
-                  <span className="font-sans text-xs text-zinc-300">{d.speaker}</span>
-                  <span className="font-mono text-[9px] uppercase tracking-[0.2em]" style={{ color: g.accentColor }}>{d.film}</span>
-                </figcaption>
+                {!isClean && (
+                  <figcaption className="mt-3 flex items-center justify-between">
+                    <span className="font-sans text-xs text-zinc-300">{d.speaker}</span>
+                    <span className="font-mono text-[9px] uppercase tracking-[0.2em]" style={{ color: g.accentColor }}>{d.film}</span>
+                  </figcaption>
+                )}
+                {isClean && d.film && (
+                  <p className="mt-1 font-sans" style={{ fontSize: d.fontSize ? `${d.fontSize * 0.4}px` : undefined, color: d.color ? `${d.color}99` : undefined }}>{d.film}</p>
+                )}
               </figure>
             );
           })}
@@ -228,6 +336,10 @@ export function Hero() {
           </div>
         )}
       </div>
+      {renderMenu()}
+      {renderEditor()}
+      {renderFileInput()}
+      <CardNavigator getProgress={getProgress} stopPoints={stopPoints} sectionRef={sectionRef} />
     </section>
   );
 }

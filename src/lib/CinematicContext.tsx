@@ -1,8 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
-import type { ZoomScene, CameraState } from "@/types/scenes";
-import type { DynamicClip } from "@/components/editor/VideoUploader";
+import type { ZoomScene, CameraState, ClipData, ProjectData, TextCard } from "@/types/scenes";
 import { HERO_SCENES } from "@/lib/hero";
 import { CINE_SCENES } from "@/lib/cinematic";
 
@@ -28,6 +27,8 @@ export interface DialogueBeat {
   quote: string;
   speaker: string;
   film: string;
+  fontSize?: number;
+  color?: string;
 }
 
 interface HeroConfig {
@@ -154,12 +155,16 @@ type CinematicContextType = {
   setPickerActive: (v: boolean) => void;
   pendingPick: PendingPick | null;
   setPendingPick: (p: PendingPick | null) => void;
-  dynamicClips: DynamicClip[];
-  activeDynamicClipId: string | null;
-  setActiveDynamicClipId: (id: string | null) => void;
-  addDynamicClip: (clip: DynamicClip) => void;
-  removeDynamicClip: (id: string) => void;
-  updateDynamicClipScenes: (id: string, scenes: ZoomScene[]) => void;
+  dynamicProjects: ProjectData[];
+  activeDynamicProjectId: string | null;
+  setActiveDynamicProjectId: (id: string | null) => void;
+  addDynamicProject: (project: ProjectData) => void;
+  removeDynamicProject: (id: string) => void;
+  addClipToProject: (projectId: string, clip: ClipData) => void;
+  removeClipFromProject: (projectId: string, clipId: string) => void;
+  updateProjectClipScenes: (projectId: string, clipId: string, scenes: ZoomScene[]) => void;
+  updateProjectClipCards: (projectId: string, clipId: string, cards: TextCard[]) => void;
+  updateProjectText: (projectId: string, data: { badge?: string; title?: string; titleHighlight?: string; description?: string }) => void;
   resetAll: () => void;
 };
 
@@ -174,8 +179,8 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
   });
   const [pickerActive, setPickerActive] = useState(false);
   const [pendingPick, setPendingPick] = useState<PendingPick | null>(null);
-  const [dynamicClips, setDynamicClips] = useState<DynamicClip[]>([]);
-  const [activeDynamicClipId, setActiveDynamicClipId] = useState<string | null>(null);
+  const [dynamicProjects, setDynamicProjects] = useState<ProjectData[]>([]);
+  const [activeDynamicProjectId, setActiveDynamicProjectId] = useState<string | null>(null);
 
   const updateGlobal = useCallback((patch: Partial<GlobalConfig>) => {
     setConfig((prev) => ({ ...prev, global: { ...prev.global, ...patch } }));
@@ -256,23 +261,55 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
     setConfig((prev) => ({ ...prev, cine: { ...prev.cine, scenes } }));
   }, []);
 
-  const addDynamicClip = useCallback((clip: DynamicClip) => {
-    setDynamicClips((prev) => [...prev, clip]);
+  const addDynamicProject = useCallback((project: ProjectData) => {
+    setDynamicProjects((prev) => [...prev, project]);
   }, []);
 
-  const removeDynamicClip = useCallback((id: string) => {
-    setDynamicClips((prev) => prev.filter((c) => c.id !== id));
-    if (activeDynamicClipId === id) setActiveDynamicClipId(null);
-  }, [activeDynamicClipId]);
+  const removeDynamicProject = useCallback((id: string) => {
+    setDynamicProjects((prev) => prev.filter((p) => p.id !== id));
+    if (activeDynamicProjectId === id) setActiveDynamicProjectId(null);
+  }, [activeDynamicProjectId]);
 
-  const updateDynamicClipScenes = useCallback((id: string, scenes: ZoomScene[]) => {
-    setDynamicClips((prev) => prev.map((c) => c.id === id ? { ...c, scenes } : c));
+  const addClipToProject = useCallback((projectId: string, clip: ClipData) => {
+    setDynamicProjects((prev) => prev.map((p) =>
+      p.id === projectId ? { ...p, clips: [...p.clips, clip] } : p
+    ));
+  }, []);
+
+  const removeClipFromProject = useCallback((projectId: string, clipId: string) => {
+    setDynamicProjects((prev) => prev.map((p) =>
+      p.id === projectId ? { ...p, clips: p.clips.filter((c) => c.id !== clipId) } : p
+    ));
+  }, []);
+
+  const updateProjectClipScenes = useCallback((projectId: string, clipId: string, scenes: ZoomScene[]) => {
+    setDynamicProjects((prev) => prev.map((p) =>
+      p.id === projectId ? {
+        ...p,
+        clips: p.clips.map((c) => c.id === clipId ? { ...c, scenes } : c)
+      } : p
+    ));
+  }, []);
+
+  const updateProjectClipCards = useCallback((projectId: string, clipId: string, cards: TextCard[]) => {
+    setDynamicProjects((prev) => prev.map((p) =>
+      p.id === projectId ? {
+        ...p,
+        clips: p.clips.map((c) => c.id === clipId ? { ...c, cards } : c)
+      } : p
+    ));
+  }, []);
+
+  const updateProjectText = useCallback((projectId: string, data: { badge?: string; title?: string; titleHighlight?: string; description?: string }) => {
+    setDynamicProjects((prev) => prev.map((p) =>
+      p.id === projectId ? { ...p, ...data } : p
+    ));
   }, []);
 
   const resetAll = useCallback(() => {
     setConfig(defaults);
-    setDynamicClips([]);
-    setActiveDynamicClipId(null);
+    setDynamicProjects([]);
+    setActiveDynamicProjectId(null);
   }, []);
 
   // Sync CSS custom properties to document root
@@ -285,7 +322,7 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
 
   return (
     <CinematicContext.Provider
-      value={{ config, activeSection, setActiveSection, updateGlobal, updateHero, updateCine, updateHeroDialogue, updateCineBeat, addHeroDialogue, removeHeroDialogue, addCineBeat, removeCineBeat, updateHeroScenes, updateCineScenes, editorState, setEditorState, pickerActive, setPickerActive, pendingPick, setPendingPick, dynamicClips, activeDynamicClipId, setActiveDynamicClipId, addDynamicClip, removeDynamicClip, updateDynamicClipScenes, resetAll }}
+      value={{ config, activeSection, setActiveSection, updateGlobal, updateHero, updateCine, updateHeroDialogue, updateCineBeat, addHeroDialogue, removeHeroDialogue, addCineBeat, removeCineBeat, updateHeroScenes, updateCineScenes, editorState, setEditorState, pickerActive, setPickerActive, pendingPick, setPendingPick, dynamicProjects, activeDynamicProjectId, setActiveDynamicProjectId, addDynamicProject, removeDynamicProject, addClipToProject, removeClipFromProject, updateProjectClipScenes, updateProjectClipCards, updateProjectText, resetAll }}
     >
       {children}
     </CinematicContext.Provider>

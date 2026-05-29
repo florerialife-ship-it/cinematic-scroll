@@ -5,24 +5,31 @@ import { useCinematic } from "@/lib/CinematicContext";
 import { DynamicVideoSection } from "@/components/sections/DynamicVideoSection";
 
 export function DynamicSectionsRenderer() {
-  const { dynamicClips } = useCinematic();
+  const { dynamicProjects, updateProjectClipScenes, updateProjectClipCards } = useCinematic();
 
-  // Notify Lenis to recalculate when content changes
   useEffect(() => {
-    const lenis = (window as unknown as { __lenis?: { resize: () => void } }).__lenis;
-    if (lenis) {
-      // Small delay to let DOM update first
+    const lenis = (window as any).__lenis;
+    if (lenis && dynamicProjects.length > 0) {
       requestAnimationFrame(() => lenis.resize());
     }
-  }, [dynamicClips.length]);
+  }, [dynamicProjects.length]);
 
-  if (dynamicClips.length === 0) return null;
+  if (dynamicProjects.length === 0) return null;
 
   return (
     <>
-      {dynamicClips.map((clip, i) => (
-        <DynamicVideoSection key={clip.id} clip={clip} index={i} />
-      ))}
+      {dynamicProjects.map((project) =>
+        project.clips.map((clip, i) => (
+          <DynamicVideoSection
+            key={clip.id}
+            clip={clip}
+            index={i}
+            projectId={project.id}
+            onUpdateScenes={updateProjectClipScenes}
+            onUpdateCards={updateProjectClipCards}
+          />
+        ))
+      )}
     </>
   );
 }

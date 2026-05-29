@@ -42,6 +42,16 @@ body {
   -webkit-backdrop-filter: blur(12px);
 }
 
+/* Clean card — no background, just text floating on the canvas */
+.card-clean {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8), 0 0 2px rgba(0, 0, 0, 0.6);
+}
+
 /* ── Zoom cards (Prezi style: anchored to frame, scale with camera) ── */
 .zoom-card {
   position: absolute;
@@ -59,6 +69,68 @@ body {
   pointer-events: auto;
   transform: translate(-50%, -50%);
   /* width, padding, font-size, border-left-width set by JS */
+}
+
+.zoom-card-delete {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(15, 15, 17, 0.95);
+  color: #ef4444;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.15s;
+  padding: 0;
+}
+
+.zoom-card:hover .zoom-card-delete {
+  opacity: 1;
+}
+
+.zoom-card-delete:hover {
+  background: #ef4444;
+  color: white;
+  border-color: #ef4444;
+}
+
+/* ── Video card (embedded video inside zoom card) ── */
+.video-card {
+  background: rgba(0, 0, 0, 0.9);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.8);
+}
+
+.video-card-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.video-card-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: rgba(239, 68, 68, 0.9);
+  color: white;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 3px;
+  pointer-events: none;
 }
 
 .zoom-card-kicker {

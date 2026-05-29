@@ -31,6 +31,7 @@ interface UseCinematicSectionOptions {
     hold: number;
     card: { kicker: string; title: string; body: string; cx: number; cy: number; frameWidth: number } | null;
   }) => void;
+  onDeleteScene?: (index: number) => void;
 }
 
 export function useCinematicSection({
@@ -48,6 +49,7 @@ export function useCinematicSection({
   onFrame,
   visibilityItems,
   onEditorCapture,
+  onDeleteScene,
 }: UseCinematicSectionOptions) {
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
@@ -67,6 +69,7 @@ export function useCinematicSection({
   const camRef = useRef<CameraState>({ cx: 0.5, cy: 0.5, scale: 1 });
   const baseSizeRef = useRef({ baseW: 0, baseH: 0 });
   const cardElsRef = useRef<Map<number, HTMLElement>>(new Map());
+  const videoCardElsRef = useRef<Map<number, { el: HTMLElement; canvas: HTMLCanvasElement }>>(new Map());
   const stateRef = useRef({ frameIndex: 0, cam: camRef.current });
   const externalCamRef = useRef<ExternalCam | null>(null);
 
@@ -144,9 +147,10 @@ export function useCinematicSection({
   }, [canvasRef]);
 
   // ── Draw frame ──
-  const draw = useCallback((index: number) => {
+  const draw = useCallback((index: number, altImages?: HTMLImageElement[]) => {
     const canvas = canvasRef.current;
-    const img = imagesRef.current[index];
+    const imgs = altImages || imagesRef.current;
+    const img = imgs[index];
     if (!canvas || !img || !img.complete || !img.naturalWidth) return;
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
@@ -214,17 +218,91 @@ export function useCinematicSection({
     if (!container) return;
     container.innerHTML = "";
     cardElsRef.current.clear();
+    videoCardElsRef.current.clear();
     scenes.forEach((sc, i) => {
+      // Video card (embedded video with autoplay)
+      if (sc.videoBlobUrl) {
+        const el = document.createElement("div");
+        el.className = "zoom-card video-card";
+        const video = document.createElement("video");
+        video.className = "video-card-video";
+        video.src = sc.videoBlobUrl;
+        video.muted = false;
+        video.playsInline = true;
+        video.loop = false;
+        video.preload = "auto";
+        el.appendChild(video);
+        const label = document.createElement("div");
+        label.className = "video-card-label";
+        label.textContent = "▶ VIDEO";
+        el.appendChild(label);
+        const delBtn = document.createElement("button");
+        delBtn.className = "zoom-card-delete";
+        delBtn.title = "Eliminar video";
+        delBtn.textContent = "×";
+        delBtn.addEventListener("click", (e) => { e.stopPropagation(); onDeleteScene?.(i); });
+        el.appendChild(delBtn);
+        container.appendChild(el);
+        videoCardElsRef.current.set(i, { el, canvas: null as unknown as HTMLCanvasElement });
+        return;
+      }
+      // Text card (zoom scene with card)
       if (!sc.card) return;
       const el = document.createElement("div");
       el.className = "zoom-card";
-      el.innerHTML = `<div class="zoom-card-kicker">${sc.card.kicker || ""}</div><div class="zoom-card-title">${sc.card.title || ""}</div><div class="zoom-card-body">${sc.card.body || ""}</div>`;
+      el.innerHTML = `
+        <button class="zoom-card-delete" title="Eliminar escena">×</button>
+        <div class="zoom-card-kicker">${sc.card.kicker || ""}</div>
+        <div class="zoom-card-title">${sc.card.title || ""}</div>
+        <div class="zoom-card-body">${sc.card.body || ""}</div>`;
+      el.querySelector(".zoom-card-delete")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onDeleteScene?.(i);
+      });
       container.appendChild(el);
       cardElsRef.current.set(i, el);
     });
-  }, [scenes, cardLayerRef]);
+  }, [scenes, cardLayerRef, onDeleteScene]);
 
   useEffect(() => { buildCards(); }, [buildCards]);
+
+  const updateVideoCards = useCallback((activeScene: ZoomScene | null, sceneT: number) => {
+    const g = frameGeometry();
+    if (!g) return;
+    videoCardElsRef.current.forEach((vc, i) => {
+      const sc = scenes[i];
+      if (!sc?.videoBlobUrl) return;
+
+      // Position at the zoom coordinates, size inversely proportional to zoom
+      const cx = sc.zoom?.cx ?? 0.5;
+      const cy = sc.zoom?.cy ?? 0.5;
+      // Card size adapts to camera: 30% of viewport regardless of zoom level
+      const frameWidth = 0.30 / Math.max(1, sc.zoom?.scale ?? 2.5);
+      const widthPx = frameWidth * g.drawW;
+      const left = g.drawX + cx * g.drawW;
+      const top = g.drawY + cy * g.drawH;
+
+      vc.el.style.left = left + "px";
+      vc.el.style.top = top + "px";
+      vc.el.style.width = widthPx + "px";
+      vc.el.style.transform = "translate(-50%, -50%)";
+
+      // Autoplay control
+      const isActive = activeScene === sc;
+      const video = vc.el.querySelector("video");
+      if (video) {
+        if (isActive && sceneT > 0.1 && video.paused) {
+          video.currentTime = 0;
+          video.play().catch(() => {});
+        } else if (!isActive && !video.paused) {
+          video.pause();
+        }
+      }
+
+      vc.el.style.opacity = String(isActive ? Math.min(1, sceneT * 3) : 0);
+      vc.el.style.display = isActive || (activeScene && sceneT < 0.05) ? "block" : "none";
+    });
+  }, [scenes, frameGeometry]);
 
   const updateCards = useCallback((activeScene: ZoomScene | null, sceneT: number) => {
     const g = frameGeometry();
@@ -434,6 +512,7 @@ export function useCinematicSection({
         }
 
         updateCards(activeScene, sceneT);
+        updateVideoCards(activeScene, sceneT);
 
         if (progressFillRef?.current) {
           progressFillRef.current.style.transform = `scaleX(${progress})`;
@@ -471,6 +550,14 @@ export function useCinematicSection({
   }, [canvasRef]);
 
   // ── Public API (engine-like) ──
+  // Helper to get the current editor state for video card placement
+  const getEditorState = useCallback(() => ({
+    cx: camRef.current.cx,
+    cy: camRef.current.cy,
+    scale: camRef.current.scale,
+    frame: externalCamRef.current?.frame ?? lastFrameRef.current,
+  }), []);
+
   return {
     // State
     loaded,
@@ -494,5 +581,6 @@ export function useCinematicSection({
     editorHud,
     setExternalCam,
     clearExternalCam,
+    getEditorState,
   };
 }
