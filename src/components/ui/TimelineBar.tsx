@@ -1,27 +1,67 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useCinematic } from "@/lib/CinematicContext";
 import type { ActiveSection } from "@/lib/CinematicContext";
 
 interface Slide {
-  id: ActiveSection;
+  id: string;
   label: string;
   number: string;
+  isDynamic?: boolean;
 }
 
-const slides: Slide[] = [
+const staticSlides: Slide[] = [
   { id: "hero", label: "Video 1", number: "01" },
   { id: "cine", label: "Video 2", number: "02" },
 ];
 
 export function TimelineBar() {
-  const { config, activeSection, setActiveSection } = useCinematic();
-  const g = config.global;
-  const activeIndex = slides.findIndex((s) => s.id === activeSection);
+  const { config, activeSection, setActiveSection, dynamicClips } = useCinematic();
+  const [, setTick] = useState(0);
 
-  const scrollToSection = (id: ActiveSection) => {
+  // Re-render on scroll to update active section detection
+  useEffect(() => {
+    const handler = () => setTick((t) => t + 1);
+    window.addEventListener("lenis-scroll", handler);
+    return () => window.removeEventListener("lenis-scroll", handler);
+  }, []);
+  const g = config.global;
+
+  // Build slides including dynamic clips
+  const dynamicSlides: Slide[] = dynamicClips.map((clip, i) => ({
+    id: `dynamic-${clip.id}`,
+    label: clip.name,
+    number: String(staticSlides.length + i + 1).padStart(2, "0"),
+    isDynamic: true,
+  }));
+  const slides = [...staticSlides, ...dynamicSlides];
+  // Determine active section: check if a dynamic section is in view
+  let activeId: string = activeSection;
+  if (dynamicClips.length > 0) {
+    for (const clip of dynamicClips) {
+      const el = document.getElementById(`dynamic-${clip.id}`);
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        if (rect.left <= 100 && rect.right >= window.innerWidth - 100) {
+          activeId = `dynamic-${clip.id}`;
+          break;
+        }
+      }
+    }
+  }
+  const activeIndex = slides.findIndex((s) => s.id === activeId);
+
+  const scrollToSection = (id: string, isDynamic?: boolean, clipId?: string) => {
     const lenis = (window as unknown as Record<string, { scrollTo: (t: number | string, opts?: { duration?: number }) => void }>).__lenis;
-    if (lenis) {
+    if (isDynamic) {
+      const el = document.getElementById(`dynamic-${clipId}`);
+      if (el && lenis) {
+        lenis.scrollTo(el.getBoundingClientRect().left + (lenis as unknown as { scroll: number }).scroll, { duration: 1.8 });
+      } else if (el) {
+        el.scrollIntoView({ behavior: "smooth" });
+      }
+    } else if (lenis) {
       if (id === "hero") {
         lenis.scrollTo(0, { duration: 1.8 });
       } else {
@@ -32,7 +72,7 @@ export function TimelineBar() {
     } else {
       document.getElementById("cinematic")?.scrollIntoView({ behavior: "smooth" });
     }
-    setActiveSection(id);
+    if (!isDynamic) setActiveSection(id as ActiveSection);
   };
 
   return (
@@ -67,7 +107,7 @@ export function TimelineBar() {
 
                 {/* Dot + label */}
                 <button
-                  onClick={() => scrollToSection(slide.id)}
+                  onClick={() => scrollToSection(slide.id, slide.isDynamic, slide.id.replace("dynamic-", ""))}
                   className="group flex items-center gap-2.5 transition-all duration-300"
                   title={`Ir a ${slide.label}`}
                 >

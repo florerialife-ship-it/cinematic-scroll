@@ -5,6 +5,7 @@ import { TimelineBar } from "@/components/ui/TimelineBar";
 import { Navbar } from "@/components/ui/Navbar";
 import { Hero } from "@/components/sections/Hero";
 import { CinematicReveal } from "@/components/sections/CinematicReveal";
+import { DynamicSectionsRenderer } from "@/components/sections/DynamicSectionsRenderer";
 
 export default function Home() {
   return (
@@ -13,6 +14,7 @@ export default function Home() {
       <SmoothScrollProvider>
         <Hero />
         <CinematicReveal />
+        <DynamicSectionsRenderer />
         <footer
           id="footer"
           className="flex w-[60vw] flex-shrink-0 items-center justify-center border-t border-white/5 px-6 py-12 font-mono text-[10px] uppercase tracking-[0.28em] text-zinc-600"

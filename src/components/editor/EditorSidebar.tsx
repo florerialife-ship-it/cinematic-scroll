@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useCinematic } from "@/lib/CinematicContext";
 import type { ActiveSection, FontFamily, TextPosition, TitleSize, TitleWeight } from "@/lib/CinematicContext";
 import type { ZoomScene } from "@/types/scenes";
+import { VideoUploader } from "@/components/editor/VideoUploader";
 
 const tabs = ["Global", "Video 1", "Video 2"] as const;
 type Tab = (typeof tabs)[number];
@@ -32,6 +33,7 @@ export function EditorSidebar() {
     addHeroDialogue, removeHeroDialogue,
     addCineBeat, removeCineBeat,
     updateHeroScenes, updateCineScenes,
+    dynamicClips, addDynamicClip, removeDynamicClip,
     resetAll,
   } = useCinematic();
 
@@ -281,6 +283,54 @@ export function EditorSidebar() {
                   <span className="text-xs text-zinc-400">Tarjetas siempre visibles (Modo Prezi)</span>
                 </label>
               </div>
+
+              <hr className="border-white/5" />
+
+              <VideoUploader onAddClip={addDynamicClip} />
+
+              {/* Built-in sections — always visible for management */}
+              <hr className="border-white/5" />
+              <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Secciones del proyecto ({2 + dynamicClips.length})</p>
+              {([
+                { name: "Video 1 — Hero", frames: 121, scenes: config.hero.scenes.length, tab: "Video 1" as const, builtin: true, clipId: "" },
+                { name: "Video 2 — Cinematic", frames: 181, scenes: config.cine.scenes.length, tab: "Video 2" as const, builtin: true, clipId: "" },
+                ...dynamicClips.map((clip) => ({
+                  name: clip.name,
+                  frames: clip.frameCount,
+                  scenes: clip.scenes.length,
+                  tab: "Video 1" as const,
+                  builtin: false,
+                  clipId: clip.id,
+                })),
+              ].map((s) => (
+                <div key={s.name + (s.builtin ? "" : s.clipId)} className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="font-mono text-[10px] text-zinc-300 truncate">{s.name}</p>
+                      {s.builtin && (
+                        <span className="font-mono text-[8px] uppercase tracking-wider text-zinc-600 border border-zinc-700 rounded px-1">Fijo</span>
+                      )}
+                    </div>
+                    <p className="font-mono text-[9px] text-zinc-600">{s.frames} frames · {s.scenes} escenas</p>
+                  </div>
+                  <div className="flex gap-1 ml-2">
+                    <button
+                      onClick={() => setTab(s.tab)}
+                      className="rounded border border-white/20 px-2 py-0.5 font-mono text-[9px] text-zinc-400 hover:text-foreground hover:border-white/40 transition-colors"
+                    >
+                      Editar
+                    </button>
+                    {!s.builtin && "clipId" in s && (
+                      <button
+                        onClick={() => removeDynamicClip(s.clipId)}
+                        className="rounded border border-red-500/30 px-1.5 py-0.5 font-mono text-[9px] text-red-400 hover:bg-red-500/10 transition-colors"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )))}
 
               <hr className="border-white/5" />
 

@@ -4,9 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ZoomScene, CameraState, FrameGeometry } from "@/types/scenes";
 import { buildTimeline, stateFromProgress, smoothCamera, computeDrawParams, unprojectClick } from "@/lib/zoomCamera";
 
+interface ExternalCam {
+  frame: number;
+  cx: number;
+  cy: number;
+  scale: number;
+}
+
 interface UseCinematicSectionOptions {
   frameCount: number;
   getFramePath: (n: number) => string;
+  preloadedImages?: HTMLImageElement[];
   sectionRef: React.RefObject<HTMLElement | null>;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   scenes: ZoomScene[];
@@ -28,6 +36,7 @@ interface UseCinematicSectionOptions {
 export function useCinematicSection({
   frameCount,
   getFramePath,
+  preloadedImages,
   sectionRef,
   canvasRef,
   scenes,
@@ -50,6 +59,7 @@ export function useCinematicSection({
   onEditorCaptureRef.current = onEditorCapture;
 
   const framesRef = useRef<HTMLImageElement[]>([]);
+  const imagesRef = useRef<(HTMLImageElement | null)[]>([]); // allow external injection
   const tickingRef = useRef(false);
   const loadedRef = useRef(false);
   const lastFrameRef = useRef(-1);
@@ -57,15 +67,14 @@ export function useCinematicSection({
   const camRef = useRef<CameraState>({ cx: 0.5, cy: 0.5, scale: 1 });
   const baseSizeRef = useRef({ baseW: 0, baseH: 0 });
   const cardElsRef = useRef<Map<number, HTMLElement>>(new Map());
-
-  // Editor state
-  const editorRef = useRef({ active: false, frame: 0, cx: 0.5, cy: 0.5, scale: 1 });
-  const [editorHud, setEditorHud] = useState<{ frame: number; scale: number; cx: number; cy: number } | null>(null);
-  const draggingRef = useRef({ active: false, lastX: 0, lastY: 0 });
+  const stateRef = useRef({ frameIndex: 0, cam: camRef.current });
+  const externalCamRef = useRef<ExternalCam | null>(null);
 
   const [loadProgress, setLoadProgress] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [visibleIds, setVisibleIds] = useState<Set<string>>(new Set());
+  const [editorHud, setEditorHud] = useState<{ frame: number; scale: number; cx: number; cy: number } | null>(null);
+  const dragRef = useRef({ active: false, lastX: 0, lastY: 0 });
 
   const timeline = useMemo(
     () => (scenes.length > 0 ? buildTimeline(scenes, frameCount) : null),
@@ -74,29 +83,43 @@ export function useCinematicSection({
 
   // ── Preload frames ──
   useEffect(() => {
+    // If preloaded images are provided, use them directly
+    if (preloadedImages && preloadedImages.length >= frameCount) {
+      imagesRef.current = preloadedImages.slice(0, frameCount);
+      framesRef.current = preloadedImages.slice(0, frameCount);
+      loadedRef.current = true;
+      setLoadProgress(1);
+      setLoaded(true);
+      return;
+    }
+
     let cancelled = false;
     let loadedCount = 0;
     const imgs: HTMLImageElement[] = [];
-    for (let i = 1; i <= frameCount; i++) {
+    imagesRef.current = new Array(frameCount).fill(null);
+
+    for (let i = 0; i < frameCount; i++) {
+      if (imagesRef.current[i]) { loadedCount++; continue; }
       const img = new Image();
-      img.src = getFramePath(i);
+      img.src = getFramePath(i + 1);
       img.onload = () => {
         if (cancelled) return;
         loadedCount++;
         setLoadProgress(loadedCount / frameCount);
-        if (loadedCount === frameCount) { loadedRef.current = true; setLoaded(true); }
+        if (loadedCount >= frameCount) { loadedRef.current = true; setLoaded(true); }
       };
       img.onerror = () => {
         if (cancelled) return;
         loadedCount++;
         setLoadProgress(loadedCount / frameCount);
-        if (loadedCount === frameCount) { loadedRef.current = true; setLoaded(true); }
+        if (loadedCount >= frameCount) { loadedRef.current = true; setLoaded(true); }
       };
       imgs.push(img);
     }
     framesRef.current = imgs;
+    imagesRef.current = imgs;
     return () => { cancelled = true; };
-  }, [frameCount, getFramePath]);
+  }, [frameCount, getFramePath, preloadedImages]);
 
   // ── Compute base draw size ──
   const computeBaseSize = useCallback(() => {
@@ -121,9 +144,9 @@ export function useCinematicSection({
   }, [canvasRef]);
 
   // ── Draw frame ──
-  const drawFrame = useCallback((index: number) => {
+  const draw = useCallback((index: number) => {
     const canvas = canvasRef.current;
-    const img = framesRef.current[index];
+    const img = imagesRef.current[index];
     if (!canvas || !img || !img.complete || !img.naturalWidth) return;
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
@@ -138,7 +161,7 @@ export function useCinematicSection({
   }, [canvasRef]);
 
   // ── Resize ──
-  const resizeCanvas = useCallback(() => {
+  const resize = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const parent = canvas.parentElement;
@@ -152,29 +175,43 @@ export function useCinematicSection({
     canvas.style.width = w + "px";
     canvas.style.height = h + "px";
     computeBaseSize();
-    drawFrame(lastFrameRef.current >= 0 ? lastFrameRef.current : 0);
-  }, [canvasRef, computeBaseSize, drawFrame]);
+    draw(lastFrameRef.current >= 0 ? lastFrameRef.current : 0);
+  }, [canvasRef, computeBaseSize, draw]);
 
   useEffect(() => {
-    resizeCanvas();
-    window.addEventListener("resize", resizeCanvas);
+    resize();
+    window.addEventListener("resize", resize);
     const parent = canvasRef.current?.parentElement;
     let ro: ResizeObserver | null = null;
-    if (parent) { ro = new ResizeObserver(() => resizeCanvas()); ro.observe(parent); }
-    return () => { window.removeEventListener("resize", resizeCanvas); ro?.disconnect(); };
-  }, [resizeCanvas]);
+    if (parent) { ro = new ResizeObserver(() => resize()); ro.observe(parent); }
+    return () => { window.removeEventListener("resize", resize); ro?.disconnect(); };
+  }, [resize]);
 
   useEffect(() => {
     if (!loaded) return;
     computeBaseSize();
-    drawFrame(0);
+    draw(0);
     lastFrameRef.current = 0;
-  }, [loaded, computeBaseSize, drawFrame]);
+  }, [loaded, computeBaseSize, draw]);
+
+  // ── Frame geometry (public) ──
+  const frameGeometry = useCallback((): FrameGeometry | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const img = imagesRef.current[lastFrameRef.current] || imagesRef.current[0];
+    if (!img || !img.naturalWidth) return null;
+    const { baseW, baseH } = baseSizeRef.current;
+    if (baseW === 0) return null;
+    const dpr = window.devicePixelRatio || 1;
+    const logicalW = canvas.width / dpr;
+    const logicalH = canvas.height / dpr;
+    return computeDrawParams(baseW, baseH, logicalW, logicalH, camRef.current);
+  }, [canvasRef]);
 
   // ── Zoom card management ──
-  useEffect(() => {
+  const buildCards = useCallback(() => {
     const container = cardLayerRef?.current;
-    if (!container || !loaded) return;
+    if (!container) return;
     container.innerHTML = "";
     cardElsRef.current.clear();
     scenes.forEach((sc, i) => {
@@ -185,180 +222,165 @@ export function useCinematicSection({
       container.appendChild(el);
       cardElsRef.current.set(i, el);
     });
-  }, [scenes, loaded, cardLayerRef]);
+  }, [scenes, cardLayerRef]);
 
-  // ── Frame geometry ──
-  const frameGeometry = useCallback((): FrameGeometry | null => {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    const img = framesRef.current[lastFrameRef.current] || framesRef.current[0];
-    if (!img || !img.naturalWidth) return null;
-    const { baseW, baseH } = baseSizeRef.current;
-    if (baseW === 0) return null;
-    const dpr = window.devicePixelRatio || 1;
-    const logicalW = canvas.width / dpr;
-    const logicalH = canvas.height / dpr;
-    const p = computeDrawParams(baseW, baseH, logicalW, logicalH, camRef.current);
-    return { dx: p.drawX, dy: p.drawY, drawW: p.drawW, drawH: p.drawH };
-  }, [canvasRef]);
+  useEffect(() => { buildCards(); }, [buildCards]);
 
-  // ── screenToFrame helper (editor) ──
+  const updateCards = useCallback((activeScene: ZoomScene | null, sceneT: number) => {
+    const g = frameGeometry();
+    if (!g) return;
+    cardElsRef.current.forEach((el, i) => {
+      const sc = scenes[i];
+      if (!sc?.card) return;
+      const c = sc.card;
+      const widthPx = c.frameWidth * g.drawW;
+      el.style.left = (g.drawX + c.cx * g.drawW) + "px";
+      el.style.top = (g.drawY + c.cy * g.drawH) + "px";
+      el.style.width = widthPx + "px";
+      el.style.fontSize = (widthPx * 0.052) + "px";
+      el.style.padding = (widthPx * 0.07) + "px";
+      el.style.borderLeftWidth = Math.max(1, widthPx * 0.012) + "px";
+      let t: number;
+      if (cardsAlwaysVisibleRef.current) {
+        t = Math.min(Math.max((widthPx - 40) / 80, 0), 1);
+      } else {
+        t = (activeScene === sc) ? sceneT : 0;
+      }
+      el.style.opacity = String(t);
+      el.style.transform = "translate(-50%, -50%)";
+      el.style.display = widthPx < 4 ? "none" : "block";
+    });
+  }, [scenes, frameGeometry]);
+
+  // ── External camera API (editor takes control) ──
+  const setExternalCam = useCallback((c: ExternalCam) => { externalCamRef.current = c; }, []);
+  const clearExternalCam = useCallback(() => { externalCamRef.current = null; }, []);
+
+  // ── Editor helpers ──
   const screenToFrame = useCallback((clientX: number, clientY: number) => {
     const g = frameGeometry();
     if (!g) return { fx: 0.5, fy: 0.5 };
-    return { fx: (clientX - g.dx) / g.drawW, fy: (clientY - g.dy) / g.drawH };
+    return { fx: (clientX - g.drawX) / g.drawW, fy: (clientY - g.drawY) / g.drawH };
   }, [frameGeometry]);
 
-  // ── Update HUD ──
-  const updateEditorHud = useCallback(() => {
-    const e = editorRef.current;
-    setEditorHud(e.active ? { frame: e.frame, scale: e.scale, cx: e.cx, cy: e.cy } : null);
-  }, []);
-
-  // ── Editor: enter/exit ──
-  const enterEditor = useCallback(() => {
-    editorRef.current = {
-      active: true,
-      frame: lastFrameRef.current,
-      cx: 0.5, cy: 0.5, scale: 1,
-    };
-    camRef.current = { cx: 0.5, cy: 0.5, scale: 1 };
-    const lenis = (window as unknown as { __lenis?: { stop: () => void } }).__lenis;
-    lenis?.stop();
-    updateEditorHud();
-    drawFrame(editorRef.current.frame);
-  }, [drawFrame, updateEditorHud]);
-
-  const exitEditor = useCallback(() => {
-    editorRef.current.active = false;
-    const lenis = (window as unknown as { __lenis?: { start: () => void } }).__lenis;
-    lenis?.start();
-    updateEditorHud();
-  }, [updateEditorHud]);
-
-  // ── Editor: capture ──
-  const editorCapture = useCallback((withCard: boolean) => {
-    const e = editorRef.current;
+  const editorCapture = useCallback((withCard: boolean, ec: ExternalCam) => {
     const point: {
       atFrame: number;
       zoom: { cx: number; cy: number; scale: number };
       hold: number;
       card: { kicker: string; title: string; body: string; cx: number; cy: number; frameWidth: number } | null;
     } = {
-      atFrame: e.frame,
-      zoom: { cx: +e.cx.toFixed(3), cy: +e.cy.toFixed(3), scale: +e.scale.toFixed(2) },
+      atFrame: ec.frame,
+      zoom: { cx: +ec.cx.toFixed(3), cy: +ec.cy.toFixed(3), scale: +ec.scale.toFixed(2) },
       hold: 30,
       card: null,
     };
     if (withCard) {
       point.card = {
-        kicker: "Punto",
-        title: "Título",
-        body: "Texto...",
-        cx: +e.cx.toFixed(3),
-        cy: +e.cy.toFixed(3),
-        frameWidth: +(0.5 / e.scale).toFixed(3),
+        kicker: "Punto", title: "Título", body: "Texto...",
+        cx: +ec.cx.toFixed(3), cy: +ec.cy.toFixed(3),
+        frameWidth: +(0.5 / ec.scale).toFixed(3),
       };
     }
     onEditorCaptureRef.current?.(point);
   }, []);
 
-  // ── Editor: keyboard events ──
+  // ── Editor: enter/exit ──
+  const enterEditor = useCallback(() => {
+    const ec: ExternalCam = {
+      frame: lastFrameRef.current,
+      cx: 0.5, cy: 0.5, scale: 1,
+    };
+    setExternalCam(ec);
+    camRef.current = { cx: 0.5, cy: 0.5, scale: 1 };
+    const lenis = (window as unknown as { __lenis?: { stop: () => void } }).__lenis;
+    lenis?.stop();
+    setEditorHud({ frame: ec.frame, scale: ec.scale, cx: ec.cx, cy: ec.cy });
+    draw(ec.frame);
+  }, [setExternalCam, draw]);
+
+  const exitEditor = useCallback(() => {
+    clearExternalCam();
+    const lenis = (window as unknown as { __lenis?: { start: () => void } }).__lenis;
+    lenis?.start();
+    setEditorHud(null);
+  }, [clearExternalCam]);
+
+  // ── Editor: keyboard ──
   useEffect(() => {
     const handleKey = (ev: KeyboardEvent) => {
       const k = ev.key.toLowerCase();
-      const e = editorRef.current;
-
-      // E toggles editor — only if this section is visible
       if (k === "e" && !(ev.target as HTMLElement).matches?.("input, textarea, select")) {
         const section = sectionRef.current;
         if (!section) return;
         const rect = section.getBoundingClientRect();
-        const visible = rect.right > 0 && rect.left < window.innerWidth;
-        if (!visible) return;
-        e.active ? exitEditor() : enterEditor();
+        if (!(rect.right > 0 && rect.left < window.innerWidth)) return;
+        if (externalCamRef.current) { exitEditor(); } else { enterEditor(); }
         return;
       }
+      const ec = externalCamRef.current;
+      if (!ec) return;
 
-      if (!e.active) return;
-
-      if (ev.key === "," || ev.key === "[") {
-        e.frame = Math.max(0, e.frame - 1);
-        camRef.current = { cx: e.cx, cy: e.cy, scale: e.scale };
-        drawFrame(e.frame);
-        updateEditorHud();
-      } else if (ev.key === "." || ev.key === "]") {
-        e.frame = Math.min(frameCount - 1, e.frame + 1);
-        camRef.current = { cx: e.cx, cy: e.cy, scale: e.scale };
-        drawFrame(e.frame);
-        updateEditorHud();
-      } else if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        editorCapture(true);
-        updateEditorHud();
-      } else if (k === "z" || k === "x") {
-        editorCapture(false);
-        updateEditorHud();
-      }
+      if (ev.key === "," || ev.key === "[") { ec.frame = Math.max(0, ec.frame - 1); }
+      else if (ev.key === "." || ev.key === "]") { ec.frame = Math.min(frameCount - 1, ec.frame + 1); }
+      else if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); editorCapture(true, ec); }
+      else if (k === "z" || k === "x") { editorCapture(false, ec); }
+      else return;
+      camRef.current = { cx: ec.cx, cy: ec.cy, scale: ec.scale };
+      draw(ec.frame);
+      setEditorHud({ frame: ec.frame, scale: ec.scale, cx: ec.cx, cy: ec.cy });
     };
-
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [frameCount, drawFrame, updateEditorHud, enterEditor, exitEditor, editorCapture]);
+  }, [frameCount, draw, enterEditor, exitEditor, editorCapture, sectionRef]);
 
-  // ── Editor: wheel zoom toward cursor ──
+  // ── Editor: wheel zoom to cursor ──
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
     const handleWheel = (ev: WheelEvent) => {
-      const e = editorRef.current;
-      if (!e.active) return;
+      const ec = externalCamRef.current;
+      if (!ec) return;
       ev.preventDefault();
       const before = screenToFrame(ev.clientX, ev.clientY);
-      const factor = ev.deltaY < 0 ? 1.1 : 1 / 1.1;
-      e.scale = Math.min(Math.max(e.scale * factor, 1), 30);
+      ec.scale = Math.min(Math.max(ec.scale * (ev.deltaY < 0 ? 1.1 : 1 / 1.1), 1), 30);
       const after = screenToFrame(ev.clientX, ev.clientY);
-      e.cx += before.fx - after.fx;
-      e.cy += before.fy - after.fy;
-      e.cx = Math.min(Math.max(e.cx, 0), 1);
-      e.cy = Math.min(Math.max(e.cy, 0), 1);
-      camRef.current = { cx: e.cx, cy: e.cy, scale: e.scale };
-      drawFrame(e.frame);
-      updateEditorHud();
+      ec.cx += before.fx - after.fx;
+      ec.cy += before.fy - after.fy;
+      ec.cx = Math.min(Math.max(ec.cx, 0), 1);
+      ec.cy = Math.min(Math.max(ec.cy, 0), 1);
+      camRef.current = { cx: ec.cx, cy: ec.cy, scale: ec.scale };
+      draw(ec.frame);
+      setEditorHud({ frame: ec.frame, scale: ec.scale, cx: ec.cx, cy: ec.cy });
     };
-
     canvas.addEventListener("wheel", handleWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", handleWheel);
-  }, [canvasRef, screenToFrame, drawFrame, updateEditorHud]);
+  }, [canvasRef, screenToFrame, draw]);
 
-  // ── Editor: pan by dragging ──
+  // ── Editor: pan by drag ──
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
     const handleDown = (ev: MouseEvent) => {
-      if (!editorRef.current.active) return;
-      draggingRef.current = { active: true, lastX: ev.clientX, lastY: ev.clientY };
+      if (!externalCamRef.current) return;
+      dragRef.current = { active: true, lastX: ev.clientX, lastY: ev.clientY };
     };
-    const handleUp = () => { draggingRef.current.active = false; };
+    const handleUp = () => { dragRef.current.active = false; };
     const handleMove = (ev: MouseEvent) => {
-      const e = editorRef.current;
-      const d = draggingRef.current;
-      if (!e.active || !d.active) return;
+      const ec = externalCamRef.current;
+      if (!ec || !dragRef.current.active) return;
       const g = frameGeometry();
       if (!g || g.drawW === 0) return;
-      e.cx -= (ev.clientX - d.lastX) / g.drawW;
-      e.cy -= (ev.clientY - d.lastY) / g.drawH;
-      e.cx = Math.min(Math.max(e.cx, 0), 1);
-      e.cy = Math.min(Math.max(e.cy, 0), 1);
-      d.lastX = ev.clientX;
-      d.lastY = ev.clientY;
-      camRef.current = { cx: e.cx, cy: e.cy, scale: e.scale };
-      drawFrame(e.frame);
-      updateEditorHud();
+      ec.cx -= (ev.clientX - dragRef.current.lastX) / g.drawW;
+      ec.cy -= (ev.clientY - dragRef.current.lastY) / g.drawH;
+      ec.cx = Math.min(Math.max(ec.cx, 0), 1);
+      ec.cy = Math.min(Math.max(ec.cy, 0), 1);
+      dragRef.current.lastX = ev.clientX;
+      dragRef.current.lastY = ev.clientY;
+      camRef.current = { cx: ec.cx, cy: ec.cy, scale: ec.scale };
+      draw(ec.frame);
+      setEditorHud({ frame: ec.frame, scale: ec.scale, cx: ec.cx, cy: ec.cy });
     };
-
     canvas.addEventListener("mousedown", handleDown);
     window.addEventListener("mouseup", handleUp);
     window.addEventListener("mousemove", handleMove);
@@ -367,7 +389,7 @@ export function useCinematicSection({
       window.removeEventListener("mouseup", handleUp);
       window.removeEventListener("mousemove", handleMove);
     };
-  }, [canvasRef, frameGeometry, drawFrame, updateEditorHud]);
+  }, [canvasRef, frameGeometry, draw]);
 
   // ── Scroll handler (skips when editor active) ──
   const timelineRef = useRef(timeline);
@@ -375,7 +397,7 @@ export function useCinematicSection({
 
   useEffect(() => {
     const handleScroll = () => {
-      if (editorRef.current.active) return;
+      if (externalCamRef.current) return;
       if (tickingRef.current) return;
       tickingRef.current = true;
       requestAnimationFrame(() => {
@@ -404,40 +426,14 @@ export function useCinematicSection({
         }
 
         camRef.current = smoothCamera(camRef.current, targetCam, easing);
+        stateRef.current = { frameIndex, cam: camRef.current };
 
         if (frameIndex !== lastFrameRef.current || timelineRef.current) {
           lastFrameRef.current = frameIndex;
-          drawFrame(frameIndex);
+          draw(frameIndex);
         }
 
-        // Update zoom cards
-        const g = frameGeometry();
-        if (g && cardLayerRef?.current) {
-          cardElsRef.current.forEach((el, i) => {
-            const sc = scenes[i];
-            if (!sc?.card) return;
-            const c = sc.card;
-            const px = g.dx + c.cx * g.drawW;
-            const py = g.dy + c.cy * g.drawH;
-            const widthPx = c.frameWidth * g.drawW;
-
-            el.style.left = px + "px";
-            el.style.top = py + "px";
-            el.style.width = widthPx + "px";
-            el.style.fontSize = (widthPx * 0.052) + "px";
-            el.style.padding = (widthPx * 0.07) + "px";
-            el.style.borderLeftWidth = Math.max(1, widthPx * 0.012) + "px";
-
-            let t: number;
-            if (cardsAlwaysVisibleRef.current) {
-              t = Math.min(Math.max((widthPx - 40) / 80, 0), 1);
-            } else {
-              t = activeScene === sc ? sceneT : 0;
-            }
-            el.style.opacity = String(t);
-            el.style.display = widthPx < 4 ? "none" : "block";
-          });
-        }
+        updateCards(activeScene, sceneT);
 
         if (progressFillRef?.current) {
           progressFillRef.current.style.transform = `scaleX(${progress})`;
@@ -462,17 +458,41 @@ export function useCinematicSection({
     window.addEventListener("lenis-scroll", handleScroll);
     handleScroll();
     return () => window.removeEventListener("lenis-scroll", handleScroll);
-  }, [drawFrame, easing, frameCount, scenes, frameGeometry, cardLayerRef]);
+  }, [draw, easing, frameCount, updateCards]);
 
   // ── Coordinate unproject ──
   const getFrameCoords = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
-    const img = framesRef.current[lastFrameRef.current];
+    const img = imagesRef.current[lastFrameRef.current];
     if (!canvas || !img || !img.naturalWidth) return null;
     const { baseW, baseH } = baseSizeRef.current;
     if (baseW === 0) return null;
     return unprojectClick(clientX, clientY, canvas, img, baseW, baseH, camRef.current);
   }, [canvasRef]);
 
-  return { loaded, loadProgress, visibleIds, resizeCanvas, getFrameCoords, camRef, lastFrameRef, editorHud };
+  // ── Public API (engine-like) ──
+  return {
+    // State
+    loaded,
+    loadProgress,
+    visibleIds,
+    frameCount,
+    get state() { return stateRef.current; },
+
+    // Actions
+    resize,
+    draw,
+    frameGeometry,
+    getFrameCoords,
+    buildCards,
+
+    // Refs (for imperative access)
+    camRef,
+    lastFrameRef,
+
+    // Editor
+    editorHud,
+    setExternalCam,
+    clearExternalCam,
+  };
 }

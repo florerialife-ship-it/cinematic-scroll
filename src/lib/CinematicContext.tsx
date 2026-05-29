@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
 import type { ZoomScene, CameraState } from "@/types/scenes";
+import type { DynamicClip } from "@/components/editor/VideoUploader";
 import { HERO_SCENES } from "@/lib/hero";
 import { CINE_SCENES } from "@/lib/cinematic";
 
@@ -153,6 +154,12 @@ type CinematicContextType = {
   setPickerActive: (v: boolean) => void;
   pendingPick: PendingPick | null;
   setPendingPick: (p: PendingPick | null) => void;
+  dynamicClips: DynamicClip[];
+  activeDynamicClipId: string | null;
+  setActiveDynamicClipId: (id: string | null) => void;
+  addDynamicClip: (clip: DynamicClip) => void;
+  removeDynamicClip: (id: string) => void;
+  updateDynamicClipScenes: (id: string, scenes: ZoomScene[]) => void;
   resetAll: () => void;
 };
 
@@ -167,6 +174,8 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
   });
   const [pickerActive, setPickerActive] = useState(false);
   const [pendingPick, setPendingPick] = useState<PendingPick | null>(null);
+  const [dynamicClips, setDynamicClips] = useState<DynamicClip[]>([]);
+  const [activeDynamicClipId, setActiveDynamicClipId] = useState<string | null>(null);
 
   const updateGlobal = useCallback((patch: Partial<GlobalConfig>) => {
     setConfig((prev) => ({ ...prev, global: { ...prev.global, ...patch } }));
@@ -247,7 +256,24 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
     setConfig((prev) => ({ ...prev, cine: { ...prev.cine, scenes } }));
   }, []);
 
-  const resetAll = useCallback(() => setConfig(defaults), []);
+  const addDynamicClip = useCallback((clip: DynamicClip) => {
+    setDynamicClips((prev) => [...prev, clip]);
+  }, []);
+
+  const removeDynamicClip = useCallback((id: string) => {
+    setDynamicClips((prev) => prev.filter((c) => c.id !== id));
+    if (activeDynamicClipId === id) setActiveDynamicClipId(null);
+  }, [activeDynamicClipId]);
+
+  const updateDynamicClipScenes = useCallback((id: string, scenes: ZoomScene[]) => {
+    setDynamicClips((prev) => prev.map((c) => c.id === id ? { ...c, scenes } : c));
+  }, []);
+
+  const resetAll = useCallback(() => {
+    setConfig(defaults);
+    setDynamicClips([]);
+    setActiveDynamicClipId(null);
+  }, []);
 
   // Sync CSS custom properties to document root
   useEffect(() => {
@@ -259,7 +285,7 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
 
   return (
     <CinematicContext.Provider
-      value={{ config, activeSection, setActiveSection, updateGlobal, updateHero, updateCine, updateHeroDialogue, updateCineBeat, addHeroDialogue, removeHeroDialogue, addCineBeat, removeCineBeat, updateHeroScenes, updateCineScenes, editorState, setEditorState, pickerActive, setPickerActive, pendingPick, setPendingPick, resetAll }}
+      value={{ config, activeSection, setActiveSection, updateGlobal, updateHero, updateCine, updateHeroDialogue, updateCineBeat, addHeroDialogue, removeHeroDialogue, addCineBeat, removeCineBeat, updateHeroScenes, updateCineScenes, editorState, setEditorState, pickerActive, setPickerActive, pendingPick, setPendingPick, dynamicClips, activeDynamicClipId, setActiveDynamicClipId, addDynamicClip, removeDynamicClip, updateDynamicClipScenes, resetAll }}
     >
       {children}
     </CinematicContext.Provider>

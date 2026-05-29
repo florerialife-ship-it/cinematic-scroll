@@ -21,8 +21,8 @@ export interface ZoomScene {
 }
 
 export interface FrameGeometry {
-  dx: number;
-  dy: number;
+  drawX: number;
+  drawY: number;
   drawW: number;
   drawH: number;
 }
