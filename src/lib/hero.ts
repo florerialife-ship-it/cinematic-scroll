@@ -1,6 +1,6 @@
 import type { ZoomScene } from "@/types/scenes";
 
-export const FRAME_COUNT = 121;
+export const FRAME_COUNT = 96;
 
 export const framePath = (n: number) =>
   `/frames/frame_${String(n).padStart(4, "0")}.webp`;
@@ -45,24 +45,47 @@ export const HERO_TEXT_FADE_END = 0.08;
 
 export const HERO_SCENES: ZoomScene[] = [
   {
-    atFrame: 25,
-    zoom: { cx: 0.35, cy: 0.40, scale: 2.8 },
-    hold: 90,
-    card: null,
-    videoBlobUrl: "/videos/vcard1.mp4",
+    atFrame: 6, zoom: { cx: 0.5, cy: 0.5, scale: 2 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard1.mp4",
   },
   {
-    atFrame: 65,
-    zoom: { cx: 0.60, cy: 0.50, scale: 3.2 },
-    hold: 90,
-    card: null,
-    videoBlobUrl: "/videos/vcard2.mp4",
+    atFrame: 16, zoom: { cx: 0.676, cy: 0.320, scale: 13.11 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard2.mp4",
   },
   {
-    atFrame: 105,
-    zoom: { cx: 0.50, cy: 0.35, scale: 2.5 },
-    hold: 90,
-    card: null,
-    videoBlobUrl: "/videos/vcard3.mp4",
+    atFrame: 39, zoom: { cx: 0.229, cy: 0.449, scale: 3.14 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard3.mp4",
+  },
+  {
+    atFrame: 43, zoom: { cx: 0.723, cy: 0.422, scale: 4.18 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard1.mp4",
+  },
+  {
+    atFrame: 43, zoom: { cx: 0.5, cy: 0.5, scale: 5.05 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard2.mp4",
+  },
+  {
+    atFrame: 67, zoom: { cx: 0.200, cy: 0.392, scale: 7.40 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard3.mp4",
+  },
+  {
+    atFrame: 70, zoom: { cx: 0.784, cy: 0.507, scale: 2.85 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard1.mp4",
+  },
+  {
+    atFrame: 81, zoom: { cx: 0.5, cy: 0.5, scale: 2 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard2.mp4",
+  },
+  {
+    atFrame: 94, zoom: { cx: 0.263, cy: 0.279, scale: 2.59 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard3.mp4",
+  },
+  {
+    atFrame: 95, zoom: { cx: 0.795, cy: 0.222, scale: 3.80 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard1.mp4",
+  },
+  {
+    atFrame: 94, zoom: { cx: 0.5, cy: 0.5, scale: 2 }, hold: 90,
+    card: null, videoBlobUrl: "/videos/vcard2.mp4",
   },
 ];
