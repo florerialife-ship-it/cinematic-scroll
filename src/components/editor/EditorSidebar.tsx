@@ -1,10 +1,18 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useCinematic } from "@/lib/CinematicContext";
 import type { ActiveSection, FontFamily, TextPosition, TitleSize, TitleWeight } from "@/lib/CinematicContext";
 import type { ZoomScene } from "@/types/scenes";
 import { VideoUploader } from "@/components/editor/VideoUploader";
+import { saveProjectWithFrames } from "@/lib/projectStorage";
+
+interface SavedPresentation {
+  id: string;
+  name: string;
+  savedAt: number;
+  config: any;
+}
 
 const tabs = ["Global", "Video 1", "Video 2"] as const;
 type Tab = (typeof tabs)[number];
@@ -34,6 +42,7 @@ export function EditorSidebar() {
     addCineBeat, removeCineBeat,
     updateHeroScenes, updateCineScenes,
     dynamicProjects, addDynamicProject, removeDynamicProject, addClipToProject, removeClipFromProject, updateProjectText,
+    activeDynamicProjectId,
     resetAll,
   } = useCinematic();
 
@@ -51,6 +60,80 @@ export function EditorSidebar() {
   const g = config.global;
   const h = config.hero;
   const c = config.cine;
+
+  const handleSave = useCallback(async () => {
+    const name = prompt("Nombre de la presentación:", "Mi Presentación " + new Date().toLocaleDateString());
+    if (!name) return;
+
+    const activeProj = activeDynamicProjectId
+      ? dynamicProjects.find((p) => p.id === activeDynamicProjectId)
+      : null;
+
+    let saved: SavedPresentation;
+
+    if (activeProj) {
+      // Save dynamic project with frames
+      saved = {
+        id: "saved_proj_" + Date.now(),
+        name,
+        savedAt: Date.now(),
+        config: {
+          _type: "dynamic-project",
+          projectData: JSON.parse(JSON.stringify(activeProj)),
+        },
+      };
+
+      try {
+        // Collect frames from all clips
+        const framesByClip = new Map<string, HTMLImageElement[]>();
+        for (const clip of activeProj.clips) {
+          if (clip.images && clip.images.length > 0) {
+            framesByClip.set(clip.id, clip.images);
+          }
+        }
+        await saveProjectWithFrames(saved, framesByClip);
+        alert(`"${name}" guardada con ${activeProj.clips.reduce((s, c) => s + c.frameCount, 0)} frames.`);
+      } catch (err) {
+        alert("Error al guardar: " + (err as Error).message);
+      }
+    } else {
+      // Save built-in slides config, preserving video blob URLs
+      const cleanConfig = JSON.parse(JSON.stringify(config));
+
+      // Convert blob URLs to base64 so they survive reload
+      const allScenes: any[] = [
+        ...(cleanConfig.hero?.scenes || []),
+        ...(cleanConfig.cine?.scenes || []),
+      ];
+      for (const scene of allScenes) {
+        if (scene.videoBlobUrl && scene.videoBlobUrl.startsWith('blob:')) {
+          try {
+            const response = await fetch(scene.videoBlobUrl);
+            const blob = await response.blob();
+            const base64 = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result as string);
+              reader.readAsDataURL(blob);
+            });
+            scene._videoBase64 = base64;
+          } catch { /* blob might be expired, keep the url as-is */ }
+        }
+      }
+
+      saved = {
+        id: "saved_" + Date.now(),
+        name,
+        savedAt: Date.now(),
+        config: cleanConfig,
+      };
+      try {
+        await saveProjectWithFrames(saved, new Map());
+        alert(`"${name}" guardada en Mis Presentaciones.`);
+      } catch (err) {
+        alert("Error al guardar: " + (err as Error).message);
+      }
+    }
+  }, [config, activeDynamicProjectId, dynamicProjects]);
 
   const input = (label: string, value: string, onChange: (v: string) => void, opts?: { type?: string; placeholder?: string }) => (
     <label className="flex flex-col gap-1">
@@ -207,22 +290,31 @@ export function EditorSidebar() {
 
       {/* Sidebar — fixed to viewport, content wrapper adjusts via --sidebar-width */}
       <aside
-        className={`fixed right-0 top-0 z-40 flex h-screen flex-col border-l border-white/10 bg-zinc-950/95 transition-all duration-300 overflow-hidden ${
+        className={`fixed right-0 top-0 z-[55] flex h-screen flex-col border-l border-white/10 bg-zinc-950/95 transition-all duration-300 overflow-hidden ${
           open ? "w-[380px]" : "w-0 border-l-0"
         }`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4" style={{ paddingTop: "3.5rem" }}>
           <div className="overflow-hidden">
             <h2 className="font-sans text-sm font-semibold text-foreground whitespace-nowrap">Editor de Contenido</h2>
             <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500 whitespace-nowrap">Cambios en tiempo real</p>
           </div>
-          <button
-            onClick={resetAll}
-            className="rounded-md border border-red-500/30 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-red-400 hover:bg-red-500/10 transition-colors flex-shrink-0 ml-2"
-          >
-            Reset
-          </button>
+          <div className="flex gap-1 flex-shrink-0 ml-2">
+            <button
+              onClick={handleSave}
+              className="rounded-md border border-accent/30 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-accent hover:bg-accent/10 transition-colors"
+              title="Guardar presentación actual"
+            >
+              Guardar
+            </button>
+            <button
+              onClick={resetAll}
+              className="rounded-md border border-red-500/30 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-red-400 hover:bg-red-500/10 transition-colors"
+            >
+              Reset
+            </button>
+          </div>
         </div>
 
         {/* Tabs */}
@@ -270,9 +362,10 @@ export function EditorSidebar() {
 
               <hr className="border-white/5" />
 
-              <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Zoom</p>
+              <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-zinc-600">Zoom y Velocidad</p>
               <div className="space-y-3">
                 {rangeSlider("Easing", Math.round(g.easing * 100) / 100, 0.05, 0.6, 0.01, (v) => updateGlobal({ easing: v }))}
+                {rangeSlider("Velocidad video", Math.round(g.playbackSpeed * 100), 5, 100, 5, (v) => updateGlobal({ playbackSpeed: v / 100 }))}
                 <label className="flex items-center gap-3">
                   <input
                     type="checkbox"

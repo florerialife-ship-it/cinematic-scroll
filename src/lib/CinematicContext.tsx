@@ -65,6 +65,7 @@ interface GlobalConfig {
   hudEnabled: boolean;
   easing: number;
   cardsAlwaysVisible: boolean;
+  playbackSpeed: number;
 }
 
 export interface EditorState {
@@ -95,6 +96,7 @@ const defaults: CinematicState = {
     hudEnabled: true,
     easing: 0.32,
     cardsAlwaysVisible: true,
+    playbackSpeed: 0.25,
   },
   hero: {
     badge: "VIDEO 1 // PRESENTACIÓN",
@@ -165,6 +167,7 @@ type CinematicContextType = {
   updateProjectClipScenes: (projectId: string, clipId: string, scenes: ZoomScene[]) => void;
   updateProjectClipCards: (projectId: string, clipId: string, cards: TextCard[]) => void;
   updateProjectText: (projectId: string, data: { badge?: string; title?: string; titleHighlight?: string; description?: string }) => void;
+  loadSavedConfig: (savedConfig: any) => void;
   resetAll: () => void;
 };
 
@@ -306,6 +309,40 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
     ));
   }, []);
 
+  const loadSavedConfig = useCallback((savedConfig: any) => {
+    if (!savedConfig || !savedConfig.global) return;
+
+    // Restore blob URLs from saved base64 data
+    const restoreScenes = (scenes: any[]) => {
+      return scenes.map((scene: any) => {
+        if (scene._videoBase64) {
+          const byteString = atob(scene._videoBase64.split(',')[1]);
+          const mimeType = scene._videoBase64.split(',')[0].split(':')[1].split(';')[0];
+          const ab = new ArrayBuffer(byteString.length);
+          const ia = new Uint8Array(ab);
+          for (let i = 0; i < byteString.length; i++) { ia[i] = byteString.charCodeAt(i); }
+          const blob = new Blob([ab], { type: mimeType });
+          scene.videoBlobUrl = URL.createObjectURL(blob);
+          delete scene._videoBase64;
+        }
+        return scene;
+      });
+    };
+
+    // Merge saved config onto defaults to ensure no missing fields
+    setConfig({
+      global: { ...defaults.global, ...savedConfig.global },
+      hero: { ...defaults.hero, ...savedConfig.hero,
+        scenes: Array.isArray(savedConfig.hero?.scenes) ? restoreScenes(savedConfig.hero.scenes) : defaults.hero.scenes,
+        dialogues: Array.isArray(savedConfig.hero?.dialogues) ? savedConfig.hero.dialogues : defaults.hero.dialogues,
+      },
+      cine: { ...defaults.cine, ...savedConfig.cine,
+        scenes: Array.isArray(savedConfig.cine?.scenes) ? restoreScenes(savedConfig.cine.scenes) : defaults.cine.scenes,
+        beats: Array.isArray(savedConfig.cine?.beats) ? savedConfig.cine.beats : defaults.cine.beats,
+      },
+    });
+  }, []);
+
   const resetAll = useCallback(() => {
     setConfig(defaults);
     setDynamicProjects([]);
@@ -322,7 +359,7 @@ export function CinematicProvider({ children }: { children: ReactNode }) {
 
   return (
     <CinematicContext.Provider
-      value={{ config, activeSection, setActiveSection, updateGlobal, updateHero, updateCine, updateHeroDialogue, updateCineBeat, addHeroDialogue, removeHeroDialogue, addCineBeat, removeCineBeat, updateHeroScenes, updateCineScenes, editorState, setEditorState, pickerActive, setPickerActive, pendingPick, setPendingPick, dynamicProjects, activeDynamicProjectId, setActiveDynamicProjectId, addDynamicProject, removeDynamicProject, addClipToProject, removeClipFromProject, updateProjectClipScenes, updateProjectClipCards, updateProjectText, resetAll }}
+      value={{ config, activeSection, setActiveSection, updateGlobal, updateHero, updateCine, updateHeroDialogue, updateCineBeat, addHeroDialogue, removeHeroDialogue, addCineBeat, removeCineBeat, updateHeroScenes, updateCineScenes, editorState, setEditorState, pickerActive, setPickerActive, pendingPick, setPendingPick, dynamicProjects, activeDynamicProjectId, setActiveDynamicProjectId, addDynamicProject, removeDynamicProject, addClipToProject, removeClipFromProject, updateProjectClipScenes, updateProjectClipCards, updateProjectText, loadSavedConfig, resetAll }}
     >
       {children}
     </CinematicContext.Provider>

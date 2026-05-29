@@ -15,6 +15,7 @@ interface UseCinematicSectionOptions {
   frameCount: number;
   getFramePath: (n: number) => string;
   preloadedImages?: HTMLImageElement[];
+  playbackSpeed?: number; // 1 = normal, 0.25 = 4x slower video
   sectionRef: React.RefObject<HTMLElement | null>;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   scenes: ZoomScene[];
@@ -38,6 +39,7 @@ export function useCinematicSection({
   frameCount,
   getFramePath,
   preloadedImages,
+  playbackSpeed = 1,
   sectionRef,
   canvasRef,
   scenes,
@@ -231,6 +233,31 @@ export function useCinematicSection({
         video.playsInline = true;
         video.loop = false;
         video.preload = "auto";
+        // If video fails to load (dead blob URL), show replace button
+        video.addEventListener("error", () => {
+          const replaceBtn = document.createElement("button");
+          replaceBtn.className = "video-card-replace";
+          replaceBtn.textContent = "Click para reemplazar video";
+          replaceBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = "video/*";
+            input.onchange = () => {
+              const file = input.files?.[0];
+              if (file) {
+                video.src = URL.createObjectURL(file);
+                video.load();
+                video.play();
+                replaceBtn.remove();
+                // Update the scene's videoBlobUrl for future saves
+                sc.videoBlobUrl = video.src;
+              }
+            };
+            input.click();
+          };
+          el.appendChild(replaceBtn);
+        });
         el.appendChild(video);
         const label = document.createElement("div");
         label.className = "video-card-label";
@@ -499,7 +526,7 @@ export function useCinematicSection({
           activeScene = result.activeScene;
           sceneT = result.sceneT;
         } else {
-          frameIndex = Math.min(frameCount - 1, Math.floor(progress * frameCount));
+          frameIndex = Math.min(frameCount - 1, Math.floor(progress * playbackSpeed * frameCount));
           targetCam = { cx: 0.5, cy: 0.5, scale: 1 };
         }
 

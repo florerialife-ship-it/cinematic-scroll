@@ -2,10 +2,13 @@
 
 import { useState, useCallback, useEffect } from "react";
 import { useCinematic } from "@/lib/CinematicContext";
+import { NavigationRegistryProvider, useNavigationSections } from "@/lib/NavigationRegistry";
+import { restoreProjectFrames } from "@/lib/projectStorage";
 import { Gallery } from "@/components/gallery/Gallery";
 import { SmoothScrollProvider } from "@/components/providers/SmoothScrollProvider";
 import { EditorSidebar } from "@/components/editor/EditorSidebar";
 import { TimelineBar } from "@/components/ui/TimelineBar";
+import { CardNavigator } from "@/components/ui/CardNavigator";
 import { Navbar } from "@/components/ui/Navbar";
 import { Hero } from "@/components/sections/Hero";
 import { CinematicReveal } from "@/components/sections/CinematicReveal";
@@ -14,12 +17,42 @@ import { DynamicVideoSection } from "@/components/sections/DynamicVideoSection";
 export function AppRouter() {
   const [mode, setMode] = useState<"gallery" | "viewer">("gallery");
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const { dynamicProjects, updateProjectClipScenes, updateProjectClipCards } = useCinematic();
+  const { dynamicProjects, updateProjectClipScenes, updateProjectClipCards, loadSavedConfig, setActiveDynamicProjectId, addDynamicProject } = useCinematic();
 
-  const handleOpenProject = useCallback((projectId: string) => {
+  const handleOpenProject = useCallback(async (projectId: string, savedData?: any) => {
+    if (savedData?.isDynamicProject) {
+      // Restore a saved dynamic project with frames
+      const projData = savedData.config.projectData;
+      if (projData) {
+        // Restore frame images from base64
+        const framesMap = await restoreProjectFrames(savedData);
+        for (const clip of projData.clips || []) {
+          const frames = framesMap.get(clip.id);
+          if (frames && frames.length > 0) {
+            clip.images = frames;
+            clip.frameCount = frames.length;
+          }
+        }
+        const existing = dynamicProjects.find(p => p.id === projData.id);
+        if (!existing) {
+          addDynamicProject(projData);
+        }
+        setActiveDynamicProjectId(projData.id);
+        setActiveProjectId(`dynamic-${projData.id}`);
+        setMode("viewer");
+        return;
+      }
+    } else if (savedData) {
+      loadSavedConfig(savedData.config);
+      setActiveDynamicProjectId(null);
+    } else if (projectId?.startsWith("dynamic-")) {
+      setActiveDynamicProjectId(projectId.replace("dynamic-", ""));
+    } else {
+      setActiveDynamicProjectId(null);
+    }
     setActiveProjectId(projectId);
     setMode("viewer");
-  }, []);
+  }, [loadSavedConfig, setActiveDynamicProjectId, addDynamicProject, dynamicProjects]);
 
   const handleBackToGallery = useCallback(() => {
     setMode("gallery");
@@ -46,7 +79,7 @@ export function AppRouter() {
       {mode === "gallery" ? (
         <Gallery onOpenProject={handleOpenProject} />
       ) : (
-        <>
+        <NavigationRegistryProvider>
           <SmoothScrollProvider>
             {isBuiltin ? (
               <>
@@ -85,14 +118,20 @@ export function AppRouter() {
           <Navbar />
           <EditorSidebar />
           <TimelineBar />
-        </>
+          <GlobalNavigator />
+        </NavigationRegistryProvider>
       )}
     </>
   );
 }
 
+function GlobalNavigator() {
+  const sections = useNavigationSections();
+  return <CardNavigator sections={sections} />;
+}
+
 function DynamicProjectsRenderer() {
-  const { dynamicProjects, updateProjectClipScenes, updateProjectClipCards } = useCinematic();
+  const { dynamicProjects, updateProjectClipScenes, updateProjectClipCards, addDynamicProject } = useCinematic();
   if (dynamicProjects.length === 0) return null;
 
   useEffect(() => {

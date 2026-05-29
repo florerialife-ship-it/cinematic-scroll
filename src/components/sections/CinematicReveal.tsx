@@ -6,7 +6,7 @@ import { HudFrame } from "@/components/ui/HudFrame";
 import { useCinematic, titleSizeMap } from "@/lib/CinematicContext";
 import { useCinematicSection } from "@/lib/useCinematicSection";
 import { useCanvasContextMenu } from "@/components/ui/CanvasContextMenu";
-import { CardNavigator } from "@/components/ui/CardNavigator";
+import { useRegisterSection } from "@/lib/NavigationRegistry";
 import { buildTimeline } from "@/lib/zoomCamera";
 import type { ZoomScene } from "@/types/scenes";
 import { CINE_FRAME_COUNT, cineFramePath } from "@/lib/cinematic";
@@ -89,6 +89,7 @@ export function CinematicReveal() {
     canvasRef,
     scenes: c.scenes,
     easing: g.easing,
+    playbackSpeed: g.playbackSpeed,
     cardsAlwaysVisible: g.cardsAlwaysVisible,
     cardLayerRef,
     progressFillRef,
@@ -118,14 +119,7 @@ export function CinematicReveal() {
     return points.sort((a, b) => a - b);
   }, [c.scenes, c.beats]);
 
-  const getProgress = useCallback(() => {
-    const section = sectionRef.current;
-    if (!section) return 0;
-    const rect = section.getBoundingClientRect();
-    const parentWidth = (section.parentElement?.parentElement as HTMLElement)?.clientWidth || window.innerWidth;
-    const scrollable = section.offsetWidth - parentWidth;
-    return scrollable <= 0 ? 0 : Math.min(1, Math.max(0, -rect.left / scrollable));
-  }, []);
+  useRegisterSection({ sectionRef, stopPoints, label: "Video 2" });
 
   // Report when this section is in view
   useEffect(() => {
@@ -331,7 +325,6 @@ export function CinematicReveal() {
       {renderMenu()}
       {renderEditor()}
       {renderFileInput()}
-      <CardNavigator getProgress={getProgress} stopPoints={stopPoints} sectionRef={sectionRef} />
     </section>
   );
 }

@@ -1,17 +1,47 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useCinematic } from "@/lib/CinematicContext";
 import { NewProjectModal } from "@/components/gallery/NewProjectModal";
+import { loadProjects, deleteProject as deleteProjectFromDB, restoreProjectFrames } from "@/lib/projectStorage";
 
 interface GalleryProps {
-  onOpenProject: (projectId: string) => void;
+  onOpenProject: (projectId: string, savedData?: any) => void;
 }
 
 export function Gallery({ onOpenProject }: GalleryProps) {
   const { config, dynamicProjects } = useCinematic();
   const [showNew, setShowNew] = useState(false);
   const g = config.global;
+
+  // Load saved presentations from IndexedDB (client only)
+  const [savedProjects, setSavedProjects] = useState<any[]>([]);
+  useEffect(() => {
+    loadProjects().then(async (projects) => {
+      // Migrate from old localStorage if IndexedDB is empty
+      if (projects.length === 0) {
+        try {
+          const oldData = localStorage.getItem("cinematic-saved-presentations");
+          if (oldData) {
+            const oldProjects = JSON.parse(oldData);
+            for (const p of oldProjects) {
+              await import("@/lib/projectStorage").then((m) =>
+                m.saveProjectWithFrames(p, new Map()),
+              );
+            }
+            localStorage.removeItem("cinematic-saved-presentations");
+            projects = await loadProjects();
+          }
+        } catch {}
+      }
+      setSavedProjects(projects);
+    }).catch(() => setSavedProjects([]));
+  }, [showNew]);
+
+  const deleteSavedProject = async (id: string) => {
+    await deleteProjectFromDB(id);
+    setSavedProjects((prev) => prev.filter((p: any) => p.id !== id));
+  };
 
   const builtinProjects = [
     {
@@ -34,6 +64,16 @@ export function Gallery({ onOpenProject }: GalleryProps) {
 
   const allProjects = [
     ...builtinProjects,
+    ...savedProjects.map((saved: any) => ({
+      id: saved.id,
+      name: saved.name,
+      description: `Guardada el ${new Date(saved.savedAt).toLocaleDateString()} · ${saved.config?.hero?.scenes?.length || 0} escenas`,
+      frames: saved.config?.hero?.scenes ? 121 : 181,
+      scenes: (saved.config?.hero?.scenes?.length || 0) + (saved.config?.cine?.scenes?.length || 0),
+      builtin: false,
+      isSaved: true,
+      savedData: saved,
+    })),
     ...dynamicProjects.map((proj) => {
       const totalFrames = proj.clips.reduce((s, c) => s + c.frameCount, 0);
       const totalScenes = proj.clips.reduce((s, c) => s + c.scenes.length, 0);
@@ -49,6 +89,51 @@ export function Gallery({ onOpenProject }: GalleryProps) {
       };
     }),
   ];
+
+  const renderCard = (proj: any) => (
+    <div
+      key={proj.id}
+      className="group cursor-pointer rounded-xl border border-white/10 bg-white/[0.03] p-6 transition-all hover:border-white/25 hover:bg-white/[0.06]"
+      onClick={() => {
+        if (proj.isSaved && proj.savedData?.config?._type === "dynamic-project") {
+          onOpenProject(`dynamic-${proj.savedData.config.projectData.id}`, { ...proj.savedData, isDynamicProject: true });
+        } else if (proj.isSaved) {
+          onOpenProject("hero", proj.savedData);
+        } else {
+          onOpenProject(proj.builtin ? proj.id : `dynamic-${proj.clipId}`);
+        }
+      }}
+    >
+      <div className="mb-4 aspect-video rounded-lg flex items-center justify-center" style={{ background: `${g.accentColor}15` }}>
+        {proj.builtin ? (
+          <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-zinc-600">Video {proj.id === "hero" ? "1" : "2"}</span>
+        ) : proj.isSaved ? (
+          <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-zinc-400">Guardada</span>
+        ) : (
+          <span className="font-mono text-[10px] uppercase tracking-[0.3em]" style={{ color: g.accentColor }}>Subido</span>
+        )}
+      </div>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="font-sans text-sm font-semibold truncate">{proj.name}</h3>
+          <p className="mt-1 font-sans text-xs text-zinc-500 line-clamp-2">{proj.description}</p>
+        </div>
+        {proj.builtin ? (
+          <span className="flex-shrink-0 rounded border border-zinc-700 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider text-zinc-600">Fijo</span>
+        ) : proj.isSaved ? (
+          <button onClick={(e) => { e.stopPropagation(); deleteSavedProject(proj.id); }} className="flex-shrink-0 rounded border border-red-500/30 px-1.5 py-0.5 font-mono text-[9px] text-red-400 hover:bg-red-500/10 transition-colors" title="Eliminar">✕</button>
+        ) : (
+          <span className="flex-shrink-0 rounded border border-zinc-700 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider text-zinc-600">Subido</span>
+        )}
+      </div>
+      <div className="mt-4 flex items-center gap-3 font-mono text-[10px] text-zinc-600">
+        {!proj.builtin && proj.clipCount > 1 && <>{proj.clipCount} videos · </>}
+        <span>{proj.frames} frames</span>
+        <span>·</span>
+        <span>{proj.scenes} escenas</span>
+      </div>
+    </div>
+  );
 
   if (showNew) {
     return <NewProjectModal onClose={() => setShowNew(false)} onProjectCreated={onOpenProject} />;
@@ -77,55 +162,26 @@ export function Gallery({ onOpenProject }: GalleryProps) {
 
       {/* Grid */}
       <div className="mx-auto max-w-5xl px-8 py-10">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {allProjects.map((proj) => (
-            <div
-              key={proj.id}
-              className="group cursor-pointer rounded-xl border border-white/10 bg-white/[0.03] p-6 transition-all hover:border-white/25 hover:bg-white/[0.06]"
-              onClick={() => onOpenProject(proj.builtin ? proj.id : `dynamic-${(proj as any).clipId}`)}
-            >
-              {/* Preview placeholder */}
-              <div
-                className="mb-4 aspect-video rounded-lg flex items-center justify-center"
-                style={{ background: `${g.accentColor}15` }}
-              >
-                {proj.builtin ? (
-                  <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-zinc-600">Video {proj.id === "hero" ? "1" : "2"}</span>
-                ) : (
-                  <span className="font-mono text-[10px] uppercase tracking-[0.3em]" style={{ color: g.accentColor }}>Subido</span>
-                )}
-              </div>
+        {/* Saved & uploaded projects only */}
+        {allProjects.filter(p => !p.builtin).length > 0 ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {allProjects.filter(p => !p.builtin).map(renderCard)}
+          </div>
+        ) : (
+          <div className="py-20 text-center">
+            <p className="font-mono text-sm text-zinc-500">No hay presentaciones guardadas todavía</p>
+            <p className="mt-2 font-sans text-xs text-zinc-600">Crea o guarda una presentación para verla aquí</p>
+          </div>
+        )}
 
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h3 className="font-sans text-sm font-semibold truncate">{proj.name}</h3>
-                  <p className="mt-1 font-sans text-xs text-zinc-500 line-clamp-2">{proj.description}</p>
-                </div>
-                {proj.builtin && (
-                  <span className="flex-shrink-0 rounded border border-zinc-700 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider text-zinc-600">
-                    Fijo
-                  </span>
-                )}
-              </div>
-
-              <div className="mt-4 flex items-center gap-3 font-mono text-[10px] text-zinc-600">
-                {!proj.builtin && (proj as any).clipCount > 1 && (
-                  <>{(proj as any).clipCount} videos · </>
-                )}
-                <span>{proj.frames} frames</span>
-                <span>·</span>
-                <span>{proj.scenes} escenas</span>
-              </div>
-            </div>
-          ))}
-
-          {/* Empty state */}
-          {allProjects.length === 0 && (
-            <div className="col-span-full py-20 text-center">
-              <p className="font-mono text-sm text-zinc-500">No hay presentaciones todavía</p>
-              <p className="mt-2 font-sans text-xs text-zinc-600">Crea una nueva presentación para empezar</p>
-            </div>
-          )}
+        {/* Quick access to edit built-in slides */}
+        <div className="mt-10 pt-8 border-t border-white/5">
+          <button
+            onClick={() => onOpenProject("hero")}
+            className="font-mono text-[10px] uppercase tracking-wider text-zinc-500 hover:text-foreground transition-colors"
+          >
+            Abrir editor de diapositivas →
+          </button>
         </div>
       </div>
     </div>

@@ -2,54 +2,89 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-interface CardNavigatorProps {
-  getProgress: () => number;
-  stopPoints: number[];
+interface SectionInfo {
   sectionRef: React.RefObject<HTMLElement | null>;
+  stopPoints: number[];
+  label: string;
+}
+
+interface CardNavigatorProps {
+  sections: SectionInfo[];
   visible?: boolean;
 }
 
-export function CardNavigator({ getProgress, stopPoints, sectionRef, visible = true }: CardNavigatorProps) {
+export function CardNavigator({ sections, visible = true }: CardNavigatorProps) {
   const [currentIndex, setCurrentIndex] = useState(-1);
+
+  // Flatten all stop points with section info
+  const allStops = sections.flatMap((sec, si) =>
+    sec.stopPoints.map((progress) => ({ sectionIndex: si, progress }))
+  );
+  const totalStops = allStops.length;
 
   // Update current index based on scroll position
   useEffect(() => {
     const handler = () => {
-      const progress = getProgress();
-      let idx = -1;
-      for (let i = stopPoints.length - 1; i >= 0; i--) {
-        if (progress >= stopPoints[i] - 0.01) {
-          idx = i;
-          break;
+      // Find which stop we're closest to
+      let bestIdx = -1;
+      let bestDist = Infinity;
+
+      for (let i = 0; i < allStops.length; i++) {
+        const stop = allStops[i];
+        const sec = sections[stop.sectionIndex];
+        const section = sec.sectionRef.current;
+        if (!section) continue;
+
+        const rect = section.getBoundingClientRect();
+        const parentWidth = (section.parentElement?.parentElement as HTMLElement)?.clientWidth || window.innerWidth;
+        const scrollable = section.offsetWidth - parentWidth;
+        if (scrollable <= 0) continue;
+
+        const currentProgress = Math.min(1, Math.max(0, -rect.left / scrollable));
+        const dist = Math.abs(currentProgress - stop.progress);
+
+        // Only consider stops in sections that are reasonably visible
+        const sectionVisible = rect.right > -200 && rect.left < window.innerWidth + 200;
+        if (sectionVisible && dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
         }
       }
-      setCurrentIndex(idx);
+
+      if (bestIdx !== currentIndex && bestDist < 0.15) {
+        setCurrentIndex(bestIdx);
+      }
     };
+
     window.addEventListener("lenis-scroll", handler);
     handler();
     return () => window.removeEventListener("lenis-scroll", handler);
-  }, [getProgress, stopPoints]);
+  }, [allStops, sections, currentIndex]);
 
   const goTo = useCallback((index: number) => {
-    if (index < 0 || index >= stopPoints.length) return;
+    if (index < 0 || index >= totalStops) return;
     const lenis = (window as any).__lenis;
     if (!lenis) return;
-    const section = sectionRef.current;
+
+    const stop = allStops[index];
+    const sec = sections[stop.sectionIndex];
+    const section = sec.sectionRef.current;
     if (!section) return;
-    // Use same formula as the hook for consistent progress
+
     const parentWidth = (section.parentElement?.parentElement as HTMLElement)?.clientWidth || window.innerWidth;
     const scrollable = section.offsetWidth - parentWidth;
     const rect = section.getBoundingClientRect();
     const currentScroll = lenis.scroll || 0;
     const sectionStart = currentScroll + rect.left;
-    const targetScroll = sectionStart + stopPoints[index] * scrollable;
-    lenis.scrollTo(targetScroll, { duration: 5.0 });
-  }, [stopPoints, sectionRef]);
+    const targetScroll = sectionStart + stop.progress * scrollable;
 
-  if (!visible || stopPoints.length === 0) return null;
+    lenis.scrollTo(targetScroll, { duration: 7.0 });
+  }, [allStops, sections, totalStops]);
+
+  if (!visible || totalStops === 0) return null;
 
   const hasPrev = currentIndex > 0;
-  const hasNext = currentIndex < stopPoints.length - 1;
+  const hasNext = currentIndex < totalStops - 1;
 
   return (
     <div className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-40 flex items-center gap-4">
@@ -63,8 +98,8 @@ export function CardNavigator({ getProgress, stopPoints, sectionRef, visible = t
         ← Anterior
       </button>
 
-      <span className="font-mono text-[10px] text-zinc-500">
-        {currentIndex + 1} / {stopPoints.length}
+      <span className="font-mono text-[10px] text-zinc-500 min-w-[50px] text-center">
+        {currentIndex >= 0 ? `${currentIndex + 1} / ${totalStops}` : `${totalStops} stops`}
       </span>
 
       <button

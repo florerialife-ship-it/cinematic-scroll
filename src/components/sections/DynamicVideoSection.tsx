@@ -5,7 +5,7 @@ import { HudFrame } from "@/components/ui/HudFrame";
 import { useCinematic } from "@/lib/CinematicContext";
 import { useCinematicSection } from "@/lib/useCinematicSection";
 import { useCanvasContextMenu } from "@/components/ui/CanvasContextMenu";
-import { CardNavigator } from "@/components/ui/CardNavigator";
+import { useRegisterSection } from "@/lib/NavigationRegistry";
 import { buildTimeline } from "@/lib/zoomCamera";
 import type { ClipData, ZoomScene, TextCard } from "@/types/scenes";
 
@@ -95,6 +95,7 @@ export function DynamicVideoSection({ clip, projectId, onUpdateScenes, onUpdateC
     canvasRef,
     scenes: clip.scenes,
     easing: g.easing,
+    playbackSpeed: g.playbackSpeed,
     cardsAlwaysVisible: g.cardsAlwaysVisible,
     cardLayerRef,
     progressFillRef,
@@ -124,14 +125,7 @@ export function DynamicVideoSection({ clip, projectId, onUpdateScenes, onUpdateC
     return points.sort((a, b) => a - b);
   }, [clip.scenes, clip.cards, clip.frameCount]);
 
-  const getProgress = useCallback(() => {
-    const section = sectionRef.current;
-    if (!section) return 0;
-    const rect = section.getBoundingClientRect();
-    const parentWidth = (section.parentElement?.parentElement as HTMLElement)?.clientWidth || window.innerWidth;
-    const scrollable = section.offsetWidth - parentWidth;
-    return scrollable <= 0 ? 0 : Math.min(1, Math.max(0, -rect.left / scrollable));
-  }, []);
+  useRegisterSection({ sectionRef, stopPoints, label: clip.name || "Clip" });
 
   // Force Lenis to recalculate when this section mounts (new clip added)
   useEffect(() => {
@@ -284,7 +278,6 @@ export function DynamicVideoSection({ clip, projectId, onUpdateScenes, onUpdateC
       {renderMenu()}
       {renderEditor()}
       {renderFileInput()}
-      <CardNavigator getProgress={getProgress} stopPoints={stopPoints} sectionRef={sectionRef} />
     </section>
   );
 }

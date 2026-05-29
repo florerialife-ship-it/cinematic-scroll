@@ -6,7 +6,7 @@ import { HudFrame } from "@/components/ui/HudFrame";
 import { useCinematic, titleSizeMap, textPositionClasses } from "@/lib/CinematicContext";
 import { useCinematicSection } from "@/lib/useCinematicSection";
 import { useCanvasContextMenu } from "@/components/ui/CanvasContextMenu";
-import { CardNavigator } from "@/components/ui/CardNavigator";
+import { useRegisterSection } from "@/lib/NavigationRegistry";
 import { buildTimeline } from "@/lib/zoomCamera";
 import type { ZoomScene } from "@/types/scenes";
 import { FRAME_COUNT, HERO_TEXT_FADE_END, framePath } from "@/lib/hero";
@@ -85,6 +85,7 @@ export function Hero() {
     canvasRef,
     scenes: h.scenes,
     easing: g.easing,
+    playbackSpeed: g.playbackSpeed,
     cardsAlwaysVisible: g.cardsAlwaysVisible,
     cardLayerRef,
     progressFillRef,
@@ -115,14 +116,8 @@ export function Hero() {
     return points.sort((a, b) => a - b);
   }, [h.scenes, h.dialogues]);
 
-  const getProgress = useCallback(() => {
-    const section = sectionRef.current;
-    if (!section) return 0;
-    const rect = section.getBoundingClientRect();
-    const parentWidth = (section.parentElement?.parentElement as HTMLElement)?.clientWidth || window.innerWidth;
-    const scrollable = section.offsetWidth - parentWidth;
-    return scrollable <= 0 ? 0 : Math.min(1, Math.max(0, -rect.left / scrollable));
-  }, []);
+  // Register for global navigation
+  useRegisterSection({ sectionRef, stopPoints, label: "Video 1" });
 
   // Report when this section is in view
   useEffect(() => {
@@ -339,7 +334,6 @@ export function Hero() {
       {renderMenu()}
       {renderEditor()}
       {renderFileInput()}
-      <CardNavigator getProgress={getProgress} stopPoints={stopPoints} sectionRef={sectionRef} />
     </section>
   );
 }
