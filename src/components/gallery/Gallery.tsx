@@ -118,10 +118,20 @@ export function Gallery({ onOpenProject }: GalleryProps) {
           <h3 className="font-sans text-sm font-semibold truncate">{proj.name}</h3>
           <p className="mt-1 font-sans text-xs text-zinc-500 line-clamp-2">{proj.description}</p>
         </div>
-        {proj.builtin ? (
+{proj.isSaved ? (
+          <div className="flex gap-1 flex-shrink-0">
+            <button onClick={(e) => {
+              e.stopPropagation();
+              const blob = new Blob([JSON.stringify(proj.savedData, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url; a.download = (proj.name || 'presentacion') + '.json';
+              a.click(); URL.revokeObjectURL(url);
+            }} className="rounded border border-accent/30 px-1.5 py-0.5 font-mono text-[8px] text-accent hover:bg-accent/10 transition-colors" title="Exportar">⬇</button>
+            <button onClick={(e) => { e.stopPropagation(); deleteSavedProject(proj.id); }} className="rounded border border-red-500/30 px-1.5 py-0.5 font-mono text-[8px] text-red-400 hover:bg-red-500/10 transition-colors" title="Eliminar">✕</button>
+          </div>
+        ) : proj.builtin ? (
           <span className="flex-shrink-0 rounded border border-zinc-700 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider text-zinc-600">Fijo</span>
-        ) : proj.isSaved ? (
-          <button onClick={(e) => { e.stopPropagation(); deleteSavedProject(proj.id); }} className="flex-shrink-0 rounded border border-red-500/30 px-1.5 py-0.5 font-mono text-[9px] text-red-400 hover:bg-red-500/10 transition-colors" title="Eliminar">✕</button>
         ) : (
           <span className="flex-shrink-0 rounded border border-zinc-700 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider text-zinc-600">Subido</span>
         )}
